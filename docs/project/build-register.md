@@ -1,3 +1,33 @@
+## 2026-11-29｜R-60：后续出售的 slot-first 资格判断会被 blockTime 前置过滤静默吞掉——改为显式时间冲突 UNKNOWN
+
+本轮高价值缺口：R-58/R-59 已经把图谱和 recipient candidate 排序改为 slot-first，但继续检查同一条“接收 → 后续出售”链发现更严重的问题：recipientOutcomes() 的 sell SQL 在 slot 顺序判断之前就要求 e.block_time IS NOT NULL AND e.block_time>=transferAt AND e.block_time<=transferAt+window。一个更晚 slot 的出售，只要 RPC 的 estimated blockTime 比接收交易更早，就会在 SQL 层直接消失，最终错误地表现为 NOT_OBSERVED_IN_CAPTURED_WINDOW，而不是让系统知道“链上顺序存在、时间窗口证据冲突”。
+
+协议依据：Solana 官方把 slot 作为交易所在的链上位置，而 blockTime 是由投票时间推导的 estimated production time，且可以为 null；因此 blockTime 不是比 slot 更强的先后事实。citeturn873829search0turn361454search0
+
+可复现反例：
+- 接收：slot=5000, blockTime=2000
+- 后续出售：slot=5001, blockTime=1999
+- 旧 SQL：出售在 block_time>=2000 条件下被过滤掉 → NOT_OBSERVED_IN_CAPTURED_WINDOW
+- 修正后：先保留 slot 后续候选，再分类 windowEvidence=CHAIN_ORDER_TIME_CONFLICT；不把它计入 observedSells，也不把它当成“没有出售”。
+
+原位修正：
+1. server/economic-events.mjs：sell 候选查询先按已有 slot / same-slot+block_tx_index 资格取候选，不再用 blockTime 在 SQL 层先杀掉后续 slot。
+2. 对候选增加 windowEvidence：WITHIN_ESTIMATED_TIME_WINDOW、CHAIN_ORDER_TIME_CONFLICT、TIME_WINDOW_UNKNOWN、OUTSIDE_ESTIMATED_TIME_WINDOW。
+3. sellObservation 在没有可确认出售但存在时间冲突时返回 CHAIN_ORDER_TIME_CONFLICT，存在缺失卖出时间时返回 SELL_TIME_UNKNOWN。
+4. test/wallet-evidence-chain.test.mjs 新增逻辑级 regression：更晚 slot / 更早 estimated blockTime 必须被暴露为 CHAIN_ORDER_TIME_CONFLICT，不能静默变成无出售。
+
+证据等级：
+- CODE_OBSERVED：已提交 PR #23 当前开发分支。
+- OFFLINE_REGRESSION_COMMITTED：测试已提交；当前两个新 commit 均尚无 GitHub Actions workflow run，因此 CI=UNKNOWN。
+- ARCHIVED_REAL_REPLAY：仍未取得包含该时间冲突模式的真实主网 transaction。
+- MODEL_INTERPRETATION：不适用。
+- REAL_MAINNET_SELL_DETECTION：UNKNOWN；本修正是防止静默漏报，不证明真实主网冲突频率。
+
+重要边界：这不是把“24小时”改成“无限窗口”。系统仍只有在 estimated time 可证明落入窗口时才把 sell 计入 observedSells；如果 slot 顺序与 estimated time 冲突，只报告冲突而不升级为出售事实。
+
+当前工程状态：PR #23 仍 Draft/Open/未合并，base=blix；最新代码提交 a9eae0b，回归测试提交 97cbcb7。R-58/R-59 已存在于当前台账与源码；R-57 保留为历史审计记录，不再作为当前代码状态依据。
+
+下一阻断 / 可证伪条件：取得一个真实 archived getTransaction / getBlock 样本，验证同一接收钱包的后续出售在 slot → block_tx_index → blockTime 三层证据下如何表现。如果没有时间冲突样本，R-60 保持为防御性正确性修复，不继续增加时间规则；如果真实样本频繁出现冲突，再评估是否需要把“时间窗口”从 hard filter 改成显式 uncertainty 区间，而不是扩大观察窗口。
 ## 2026-11-28｜R-59：recipient follow-up 查询也改为 slot-first，避免把接收→出售时间线按 estimated blockTime 排反
 
 本轮最高价值缺口：R-58 已修正 server/intelligence/economic-network.mjs 的图谱排序，但继续核查同一证据链后发现 server/economic-events.mjs::recipientCandidates() 仍使用 ORDER BY t.block_time DESC, t.slot DESC。这会让“接收钱包候选”在跨 slot 的异常/估算时间组合下与 canonical chain position 反序。因为 recipientOutcomes() 以这些候选作为后续观察入口，R-58 只修图谱而不修这里会留下同一业务链的时间语义分裂。
