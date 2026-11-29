@@ -303,16 +303,20 @@ export function recipientOutcomes(db, sender, mint = null, limit = 20, maxHours 
       e.slot AS sell_slot, e.block_time AS sell_block_time, e.block_tx_index AS sell_block_tx_index
     FROM wallet_trades w JOIN econ_transactions e ON e.sig=w.sig
     WHERE w.wallet=? AND w.mint=? AND w.side='sell' AND e.status='RPC_OBSERVED'
-      AND e.block_time IS NOT NULL AND e.block_time>=? AND e.block_time<=?
       AND (e.slot>? OR (e.slot=? AND e.block_tx_index IS NOT NULL)) AND w.sig!=?
     ORDER BY e.slot ASC, e.block_tx_index ASC LIMIT 6`);
   const rows = direct.rows.map(r => {
     const transferAt = Number.isFinite(r.block_time) ? r.block_time * 1000 : null;
     if (transferAt === null || !r.mint) return { ...r, followupStatus: 'TRANSFER_TIME_OR_MINT_UNKNOWN',
       sellObservation: 'TRANSFER_TIME_OR_MINT_UNKNOWN', observedSells: [], crossMintCandidates: [] };
-    const sellRows = sells.all(r.to_owner, r.mint, transferAt, transferAt + windowMs, r.slot, r.slot, r.sig).filter(sell =>
-      sell.sell_slot > r.slot || (sell.sell_slot === r.slot && r.block_tx_index !== null && sell.sell_block_tx_index !== null && sell.sell_block_tx_index > r.block_tx_index));
+    const orderedSellCandidates = sells.all(r.to_owner, r.mint, r.slot, r.slot, r.sig)
+      .map(sell => ({ ...sell, windowEvidence: transferAt === null || sell.sell_block_time === null ? 'TIME_WINDOW_UNKNOWN' : sell.sell_block_time < r.block_time ? 'CHAIN_ORDER_TIME_CONFLICT' : sell.sell_block_time <= r.block_time + (windowMs / 1000) ? 'WITHIN_ESTIMATED_TIME_WINDOW' : 'OUTSIDE_ESTIMATED_TIME_WINDOW' }));
+    const sellRows = orderedSellCandidates.filter(sell =>
+      (sell.sell_slot > r.slot || (sell.sell_slot === r.slot && r.block_tx_index !== null && sell.sell_block_tx_index !== null && sell.sell_block_tx_index > r.block_tx_index))
+      && sell.windowEvidence === 'WITHIN_ESTIMATED_TIME_WINDOW');
     const observedSellsTruncated = sellRows.length > 5;
+    const timeConflicts = orderedSellCandidates.filter(sell => sell.windowEvidence === 'CHAIN_ORDER_TIME_CONFLICT').slice(0, 5);
+    const timeUnknowns = orderedSellCandidates.filter(sell => sell.windowEvidence === 'TIME_WINDOW_UNKNOWN').slice(0, 5);
     const observedSells = sellRows.slice(0, 5).map(sell => {
       const evidence = transactionEvidence(db, sell.sig);
       const sellDeltaRaw = evidence ? ownerTokenBalanceDeltaRaw(evidence.rpc, r.to_owner, r.mint) : null;
@@ -372,8 +376,10 @@ export function recipientOutcomes(db, sender, mint = null, limit = 20, maxHours 
     const cross = crossMintCandidates(db, r.to_owner, Math.ceil(windowMs / 3600_000), 25).rows
       .filter(x => x.sold_mint === r.mint && x.sold_at >= transferAt && x.sold_at <= transferAt + windowMs);
     return { ...r, followupStatus: 'LOCAL_OBSERVATIONS_ONLY',
-      sellObservation: observedSells.length ? 'LOCAL_SELL_SUMMARY_OBSERVED' : 'NOT_OBSERVED_IN_CAPTURED_WINDOW',
+      sellObservation: observedSells.length ? 'LOCAL_SELL_SUMMARY_OBSERVED' : timeConflicts.length ? 'CHAIN_ORDER_TIME_CONFLICT' : timeUnknowns.length ? 'SELL_TIME_UNKNOWN' : 'NOT_OBSERVED_IN_CAPTURED_WINDOW',
       observedSellsTruncated,
+      timeConflicts,
+      timeUnknowns,
       inventoryProvenance: observedSells.map(x => x.inventoryLink),
       observedSells, crossMintCandidates: cross };
   });
