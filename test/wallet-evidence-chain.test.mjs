@@ -91,6 +91,33 @@ test('recipient candidate ordering prefers canonical slot over estimated block t
   ]);
 });
 
+test('later slot with earlier estimated blockTime is surfaced as a time conflict, not silently dropped',async()=>{
+  const sender='TIME_CONFLICT_SENDER';
+  const receiver='TIME_CONFLICT_RECEIVER';
+  wallets.addWallet(sender,'','you');
+  wallets.addWallet(receiver,'','you');
+  const transfer={
+    slot:5000, blockTime:2000,
+    meta:{err:null,fee:5000,preBalances:[1e9,1e9,0,0,0],postBalances:[1e9-5000,1e9,0,0,0],
+      preToken:[bal(2,sender,M,100)],postToken:[bal(2,sender,M,0),bal(3,receiver,M,100)],innerInstructions:[],logMessages:[]},
+    transaction:{signatures:['time-conflict-transfer'],message:{accountKeys:[sender,receiver,'ATA_S','ATA_R',TOKEN],instructions:[tok('ATA_S','ATA_R',M,100)]}}
+  };
+  const sell={
+    slot:5001, blockTime:1999,
+    meta:{err:null,fee:5000,preBalances:[1e9,1e9,0,0,0],postBalances:[1e9-5000,1e9,0,0,0],
+      preToken:[bal(2,receiver,M,100),bal(3,POOL,M,0)],postToken:[bal(2,receiver,M,0),bal(3,POOL,M,100)],innerInstructions:[],logMessages:[]},
+    transaction:{signatures:['time-conflict-sell'],message:{accountKeys:[receiver,POOL,'ATA_R','ATA_P',TOKEN],instructions:[tok('ATA_R','ATA_P',M,100)]}}
+  };
+  await wallets.readTx({address:sender},{sig:'time-conflict-transfer',t:2000000,quiet:true},()=>{},transfer);
+  await wallets.readTx({address:receiver},{sig:'time-conflict-sell',t:1999000,quiet:true},()=>{},sell);
+  const outcome=recipientOutcomes(db,sender,M,10,24).rows[0];
+  assert.equal(outcome.sellObservation,'CHAIN_ORDER_TIME_CONFLICT');
+  assert.equal(outcome.observedSells.length,0);
+  assert.equal(outcome.timeConflicts.length,1);
+  assert.equal(outcome.timeConflicts[0].sell_slot,5001);
+  assert.equal(outcome.timeConflicts[0].sell_block_time,1999);
+});
+
 test('unanchored incremental signature polling reports a capped window as a gap, not an reached cursor',async()=>{
  const calls=[];
  const fullPage=async options=>{
