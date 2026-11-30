@@ -641,3 +641,31 @@
 **外部反证**：Solana 官方 `getTransaction` 将 innerInstructions、pre/post token balances、fee 分开定义；token balance 是 account-level state，而 instruction amount/fee 是 execution-level facts，因此不同证据强度不应在后处理阶段互相覆盖。citeturn149341search1turn149341search12 GitHub 的 solana-explain 也将 token balance fixtures、WSOL wrap/unwrap、Jupiter swap 与 Token-2022 fee 作为不同 transaction cases，而不是用单一 net delta 解释全部行为。citeturn149341search17
 
 **下一阻断**：继续 R-56/R-57 的最高价值验证应是把一个真实 archived transaction 同时跑过 mixed-flow、Token-2022 fee、WSOL/SOL balance 与 block order，确认当前证据优先级在真实样本上不会产生错误升级。
+## 2026-11-30｜R-61：Mint/Holder 分母与来源身份不能由请求路径隐式证明
+
+**本轮选择原因**：R-56/R-60 已把经济事件证据优先级与时间窗口边界钉在 PR #23；下一处更高业务价值的单 Mint 证据缺口是 AI 工作台目前读取的 holder 百分比。源码审计发现 holdersFor() 在 knownSupply(mint) 未就绪时对任意 Mint 使用默认 1B 分母；同时 mint-facts 原来没有接收响应中的 Mint 身份/分母来源，因而 AI 看到的 top10Pct 无法区分供应商已报 supply、默认假设与未知。
+
+**原始源码依据**：
+- server/holders.js 原实现为 const sup = knownSupply(mint) || SUPPLY；SUPPLY = 1e9，注释语义是 pump.fun coin，但函数自身没有在未知 supply 时证明该 Mint 属于这一固定分母。
+- server/jup.js::knownSupply() 只返回本地已缓存的 Jupiter/链上 supply；Jupiter 未返回且非 major-mint 时可以是 null，因此 holder 百分比会落入默认 1B。
+- server/intelligence/mint-facts.mjs 原先直接接受 /api/holders/:mint 返回的 top10/top，没有验证 holder response 的 mint，也没有供给分母 provenance。
+
+**已实施（现有 PR #23 集成分支，最小可逆）**：
+1. holdersFor() 增加 mint 与 supplyBasis：JUPITER_REPORTED 或 DEFAULT_1B_ASSUMPTION。没有删除原 holder 计算，也没有改变原产品交易/监控入口。
+2. mint-facts 升级 schema 0.2：若 holder response 显式 Mint 与请求 Mint 不一致，整份 holder ledger quarantine 为 SOURCE_MISMATCH；仅通过请求 URL 绑定时标为 REQUEST_PATH_ONLY。
+3. supplyBasis 必须通过白名单和数值校验；默认 1B 明确进入 UNKNOWN；Jupiter 报告的 supply 也明确是 supplier-reported、不是独立链上验证。
+4. malformed holder rows 被隔离而非把 null 映射成可用地址/百分比。
+5. 新增 3 个离线回归：错 Mint quarantine、默认分母显式 UNKNOWN + malformed row 隔离、legacy response 保留真实 0 但不伪造 identity/denominator。
+
+**证据等级**：
+- 源码修改：CODE_OBSERVED / COMMITTED
+- 回归测试代码：COMMITTED / CI_PENDING
+- 真实主网 holder supply：UNKNOWN
+- Jupiter supply 与链上 supply 一致性：UNKNOWN
+- holder 百分比是否因此改善交易判断：UNKNOWN
+- wallet/controller identity：UNKNOWN
+- PnL/机会价值：UNKNOWN
+
+**未做**：没有启动原 Blix server、没有真实 RPC、没有模型付费、没有交易/签名/广播/部署、没有合并 PR #23/#24。
+
+**下一可证伪条件**：当前 HEAD 的 Node24 full/evidence/security CI 必须通过；随后用一个真实 archived Mint，同时拿到 getTokenSupply 与现有 Jupiter supply，对比 holdersFor() 的 supplyBasis 和实际分母。若 Jupiter 与链上存在可重复偏差，下一步只修现有 supply 责任层，不在 AI 层补猜测。
