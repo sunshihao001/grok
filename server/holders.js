@@ -39,7 +39,7 @@ function book(mint) {
   let b = books.get(mint);
   if (!b) {
     b = { mint, t0: now(), slot0: null, genesis: false, trades: 0, last: 0, unknownSells: 0, over: 0,
-      bal: new Map(), snipers: new Set(), bundle: new Set(), sum: null, sumT: 0 };
+      bal: new Map(), snipers: new Set(), bundle: new Set(), sum: null, sumT: 0, supplyBasis: null };
     books.set(mint, b);
   }
   return b;
@@ -133,7 +133,7 @@ export function holdersFor(mint, { top = 10 } = {}) {
     return { n: set.size, pct: pct(tokens), maxPct: pct(max), sold };
   };
   b.sum = {
-    mint, supplyBasis: { tokens: sup, source: hasReportedSupply ? "JUPITER_REPORTED" : "DEFAULT_1B_ASSUMPTION" },
+    mint, supplyBasis: b.supplyBasis || { tokens: sup, source: hasReportedSupply ? "JUPITER_REPORTED" : "DEFAULT_1B_ASSUMPTION" },
     holders, top10, top: list, trades: b.trades, since: b.t0, last: b.last, genesis: b.genesis, seeded: b.seeded || null, partial: isPartial(b),
     dev: creator ? { wallet: creator, pct: dev ? pct(dev.b) : 0, maxPct: dev ? pct(dev.max) : 0, sol: dev ? +(dev.in - dev.out).toFixed(3) : 0, sold: devSold, seen: Boolean(dev) } : null,
     snipers: b.genesis ? group(b.snipers) : null, bundle: b.genesis ? group(b.bundle) : null,
@@ -299,7 +299,7 @@ async function seedBook(b) {
   const a = await rpcCall(url, "getAccountInfo", [b.mint, { encoding: "base64", commitment: "processed", dataSlice: { offset: 44, length: 1 } }], 10_000);
   if (!a?.value) throw new Error("mint not found");
   const scale = 10 ** Buffer.from(a.value.data[0], "base64")[0];
-  const r = await rpcCall(url, "getProgramAccounts", [a.value.owner, { encoding: "base64", commitment: "processed", dataSlice: { offset: 32, length: 40 }, filters: [{ memcmp: { offset: 0, bytes: b.mint } }] }]);
+  const supplyResult = await rpcCall(url, "getTokenSupply", [b.mint, { commitment: "processed" }]);\n  const supplyAmount = supplyResult?.value?.amount;\n  const supplyDecimals = Number(supplyResult?.value?.decimals);\n  const supplySlot = Number(supplyResult?.context?.slot);\n  if (!/^\\d+$/.test(String(supplyAmount || "")) || !Number.isInteger(supplyDecimals) || supplyDecimals < 0 || !Number.isSafeInteger(supplySlot) || supplySlot < 0) throw new Error("invalid token supply response");\n  const supplyTokens = Number(supplyAmount) / (10 ** supplyDecimals);\n  if (!Number.isFinite(supplyTokens) || supplyTokens <= 0) throw new Error("invalid token supply amount");\n  const r = await rpcCall(url, "getProgramAccounts", [a.value.owner, { encoding: "base64", commitment: "processed", dataSlice: { offset: 32, length: 40 }, filters: [{ memcmp: { offset: 0, bytes: b.mint } }] }]);
   const list = Array.isArray(r) ? r : r?.value || [];
   // Balance per wallet (a wallet can hold the coin in more than one account).
   const owners = new Map();
@@ -323,7 +323,7 @@ async function seedBook(b) {
     w.b = amount; if (amount > w.max) w.max = amount;
   }
   for (const [owner, w] of b.bal) if (!owners.has(owner)) w.b = 0;
-  b.seeded = t; b.unknownSells = 0; b.over = 0; b.sum = null;
+  b.supplyBasis = { tokens: supplyTokens, source: "SOLANA_RPC_REPORTED", slot: supplySlot, commitment: "processed" };\n  b.seeded = t; b.unknownSells = 0; b.over = 0; b.sum = null;
   holderStats.seeded++; holderStats.lastSeedMs = now() - t0;
 }
 
