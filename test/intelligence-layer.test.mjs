@@ -94,3 +94,19 @@ test("legacy holder response keeps zero but does not invent identity or denomina
   assert.equal(result.facts.holderLedger.supplyBasis,null);
   assert.equal(result.facts.holderLedger.top10Pct,0);
 });
+
+test("Solana RPC supply provenance is preserved without claiming an atomic holder snapshot", async () => {
+  const result = await runCapability("mint-facts", { mint, read: async p =>
+    p.includes("/token/") ? { ok: true, status: 200, data: { token: { mint } } } :
+      { ok: true, status: 200, data: {
+        mint, holders: 2, top10: 42.5, partial: false,
+        supplyBasis: { tokens: 500000000, source: "SOLANA_RPC_REPORTED", slot: 123456789, commitment: "processed" },
+        top: [{ wallet: "address1", pct: 42.5 }]
+      }}
+  });
+  assert.equal(result.facts.holderLedger.supplyBasis.source, "SOLANA_RPC_REPORTED");
+  assert.equal(result.facts.holderLedger.supplyBasis.tokens, 500000000);
+  assert.equal(result.facts.holderLedger.supplyBasis.slot, 123456789);
+  assert.equal(result.facts.holderLedger.supplyBasis.commitment, "processed");
+  assert.match(result.unknowns.join(" "), /not claimed to be atomically co-slotted/);
+});
