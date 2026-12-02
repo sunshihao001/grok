@@ -1,3 +1,35 @@
+## 2026-12-02｜R-63：当前持仓快照不能推出库存成本或 PnL
+
+本轮选择原因：继续核对 PR #23 的 Mint facts 与现有 holder ledger 后，发现更高价值的缺口不是再加 holder 字段，而是防止 AI 把“当前持有多少”误解释成“成本多少/赚了多少”。现有 holders.js 的 sol 字段只是当前 live ledger 中 trade SOL legs 的 in-out 摘要，不是 cost basis、transfer-in provenance 或 realized/unrealized PnL。
+
+跨项目反证：
+- Solana Foundation 的 trading-portfolio 将 holdings、trades、PnL 分成不同 API；PnL 使用 wallet-group/mint weighted-average cost basis，并对 transfer-in、无价格历史、historyTruncated/hasUnpriced 明确降级，而不是用零成本填充。citeturn502784search0turn502784search1
+- solana-multi-wallet-tax-engine 将 raw transaction、transfer lots、FIFO、sale/airdrop 分类分开，并对缺失 lot 数据报警，不把未知成本当 0。citeturn502784search6
+- solana-wallet-pnl-tracker 将历史 backfill、增量 checkpoint、swap parsing 与 FIFO cost basis 分开，并明确其 PnL 仍依赖第三方价格/启发式解析。citeturn502784search5
+
+当前 Blix 源码事实：holdersFor() 的 sol = w.in - w.out 来自当前 trade ledger；它无法表达跨钱包 transfer-in、airdrop、Token→Token swap、多批次库存或历史覆盖缺口。因此它不是 PnL。
+
+原位修正：
+1. server/intelligence/mint-facts.mjs 的 unknowns 明确写入：当前 holder balances 不是 inventory cost basis 或 realized/unrealized PnL，禁止从其反推 PnL。
+2. test/intelligence-layer.test.mjs 增加回归，确保有效 holder snapshot 仍不会被解释为 PnL。
+3. 不新增 PnL engine、cost-basis 状态机、数据库或供应商。
+
+提交：
+- a5c16df：mint-facts 边界修正。
+- fe90ead：离线回归。
+
+源码—台账纠偏：R-62 曾写“本轮尚未增加专门测试，TEST=UNKNOWN”。重新读取当前分支发现 test/intelligence-layer.test.mjs 已经包含 SOLANA_RPC_REPORTED + slot + commitment 的专门回归。因此该句不再代表当前事实。正确状态：R-62 supply provenance regression 已存在；当前 HEAD CI 仍需独立核验。
+
+证据等级：
+- 当前代码：CODE_OBSERVED / COMMITTED。
+- 当前离线回归：PRESENT / COMMITTED。
+- 当前 HEAD CI：UNKNOWN。
+- 真实主网 PnL：UNKNOWN。
+- 成本批次与 transfer-in provenance：UNKNOWN。
+- AI interpretation：UNVERIFIED_MODEL_INTERPRETATION。
+
+下一阻断 / 可证伪条件：找一个真实、只读、可复核的单钱包/单 Mint 历史样本，验证“买入 → 转给另一钱包 → 后续卖出”的成本归属是否能从现有 PR #23 证据完整重建。若不能，再只补现有 economic evidence responsibility layer 的最小字段，不直接搬入完整 PnL engine。
+
 ## 2026-12-01｜R-62：Holder 百分比终于可以使用同一责任层的链上 supply provenance，但仍不宣称余额与 supply 同 slot\n\n**本轮选择原因**：R-61 已确认默认 1B 分母会让 AI 无法区分供应商报告与假设；继续回读现有 holders.js 发现它其实已经在 partial book seed 时读取真实 token accounts，却完全没有读取 Mint 的 getTokenSupply。于是同一份 holder snapshot 仍可能把默认 1B 当分母。跨项目成品与官方 RPC 都采用 getTokenSupply 作为 concentration 的分母，而不是写死供应量。\n\n**原始源码依据**：\n- server/holders.js::seedBook() 已通过 getAccountInfo + getProgramAccounts 扫描当前 Mint 的 Token/Token-2022 token accounts，并按 owner 聚合余额；但 holdersFor() 的分母仍来自 knownSupply(mint) 或 SUPPLY=1e9。\n- server/intelligence/mint-facts.mjs 已把 supplyBasis 传给 AI，但此前白名单只有 JUPITER_REPORTED / DEFAULT_1B_ASSUMPTION。\n\n**跨项目反证**：\n- Hermes-Workbench/solana-top-holders-analysis 的成品流程明确先 getTokenSupply，再读取 largest accounts、解析 owner、计算 top-N share；其 limitation 也明确区分 holder ranking 与完整历史 index。citeturn107942search0\n- non-contextual/solana-holder-analyzer 同样把 on-chain holders 与 token supply 分开取自 Helius RPC，并将 PnL/transfer history 作为另外的数据责任层，说明不能用 holder 账户扫描本身代替 supply provenance。citeturn107942search3turn107942search4\n- Solana 官方 getTokenSupply 返回 amount、decimals 和 context.slot，并允许 processed/confirmed/finalized commitment；因此 supply 本身应带 slot/commitment provenance。citeturn107942search7turn107942search10\n\n**原位修正**：\n1. server/holders.js::seedBook() 在现有 seed RPC 内增加 getTokenSupply(mint,{commitment:"processed"})；成功后保存 b.supplyBasis={tokens,source:"SOLANA_RPC_REPORTED",slot,commitment}。没有新采集器，也没有第二套 holder ledger。\n2. holdersFor() 优先使用同一 seeded book 的 SOLANA_RPC_REPORTED supply，其次才是已有 knownSupply/JUPITER_REPORTED，最后才落 DEFAULT_1B_ASSUMPTION。\n3. server/intelligence/mint-facts.mjs 允许 SOLANA_RPC_REPORTED，并透传 slot/commitment；同时明确告诉 AI：supply 是 RPC 在记录 slot/commitment 下的报告，而 holder balances 是另一份 snapshot，不能声称二者原子同 slot。\n\n**可复现反例**：一个未 seeded 的非 1B Mint 仍只能得到 JUPITER_REPORTED 或 DEFAULT_1B；一个已成功 seed 的 book 现在可以把 AI 分母升级为 SOLANA_RPC_REPORTED，而不会覆盖原始 holder balances 或伪造原子 snapshot。若 getTokenSupply 失败，seed 整体失败并保留旧 UNKNOWN 路径，不用默认值冒充链上 supply。\n\n**证据等级**：\n- 源码：CODE_OBSERVED / COMMITTED（7a78adf、403de14）\n- 离线回归：本轮尚未增加专门测试，故 TEST=UNKNOWN；不把源码变更写成测试通过。\n- GitHub CI：截至本轮最新 HEAD 尚无 workflow run，CI=UNKNOWN。\n- 真实主网执行：UNKNOWN；没有启动 Blix server，也没有触发真实 seed。\n- supply 与 holder balances 同 slot：UNKNOWN / 当前明确不宣称。\n- AI interpretation：仍 UNVERIFIED_MODEL_INTERPRETATION。\n\n**下一阻断 / 可证伪条件**：先补一个不启动原服务的离线单元回归，验证 mint-facts 能保留 SOLANA_RPC_REPORTED + slot/commitment，并验证 malformed/失败 supply 不会降级成“已验证”。然后再用一个真实 archived Mint 比较 Jupiter supply 与 getTokenSupply；只有出现可重复偏差，才继续改 supply responsibility layer。不要在 AI 层自行修正数字。\n\n## 2026-11-29｜R-60：后续出售的 slot-first 资格判断会被 blockTime 前置过滤静默吞掉——改为显式时间冲突 UNKNOWN
 
 本轮高价值缺口：R-58/R-59 已经把图谱和 recipient candidate 排序改为 slot-first，但继续检查同一条“接收 → 后续出售”链发现更严重的问题：recipientOutcomes() 的 sell SQL 在 slot 顺序判断之前就要求 e.block_time IS NOT NULL AND e.block_time>=transferAt AND e.block_time<=transferAt+window。一个更晚 slot 的出售，只要 RPC 的 estimated blockTime 比接收交易更早，就会在 SQL 层直接消失，最终错误地表现为 NOT_OBSERVED_IN_CAPTURED_WINDOW，而不是让系统知道“链上顺序存在、时间窗口证据冲突”。
