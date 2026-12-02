@@ -110,3 +110,12 @@ test("Solana RPC supply provenance is preserved without claiming an atomic holde
   assert.equal(result.facts.holderLedger.supplyBasis.commitment, "processed");
   assert.match(result.unknowns.join(" "), /not claimed to be atomically co-slotted/);
 });
+
+
+test("Mint facts explicitly separate current holder balance from inventory cost basis and PnL", async () => {
+  const result = await runCapability("mint-facts", { mint, read: async p =>
+    p.includes("/token/") ? { ok: true, status: 200, data: { token: { mint } } } :
+      { ok: true, status: 200, data: { mint, holders: 1, top10: 10, partial: false, supplyBasis: { tokens: 1e9, source: "DEFAULT_1B_ASSUMPTION" }, top: [{ wallet: "address1", pct: 10 }] } }
+  });
+  assert.match(result.unknowns.join(" "), /not an inventory cost basis or realized\/unrealized PnL/);
+});
