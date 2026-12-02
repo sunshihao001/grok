@@ -52,6 +52,7 @@ export async function run({ mint, read, now = Date.now } = {}) {
     "Wallet/address tags do not identify the ultimate economic controller.",
     "Token Account owners and fee payers are not independently resolved here.",
     "These Blix endpoints do not prove complete historical transfers, swaps or funding paths.",
+    "Current holder balances are not an inventory cost basis or realized/unrealized PnL; no PnL should be inferred from them.",
     "No prediction, insider identity, coordinated control, or trading advantage is established.",
   ];
   if (holderMismatch) unknowns.push("Holder response Mint does not match the requested Mint.");
