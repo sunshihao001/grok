@@ -701,3 +701,27 @@
 **未做**：没有启动原 Blix server、没有真实 RPC、没有模型付费、没有交易/签名/广播/部署、没有合并 PR #23/#24。
 
 **下一可证伪条件**：当前 HEAD 的 Node24 full/evidence/security CI 必须通过；随后用一个真实 archived Mint，同时拿到 getTokenSupply 与现有 Jupiter supply，对比 holdersFor() 的 supplyBasis 和实际分母。若 Jupiter 与链上存在可重复偏差，下一步只修现有 supply 责任层，不在 AI 层补猜测。
+
+## 2026-12-03｜R-64：跨 Mint 资金路径的本地时间戳会静默过滤真实 slot 顺序候选
+
+**本轮选择原因**：R-63 已把“当前 Holder ≠ PnL”边界固定；继续回读现有 economic-events.mjs 后发现更高价值的实际缺口在跨 Mint 路径：crossMintCandidates() 同时使用已捕获交易的 canonical slot 和 wallet_trades 的本地 t 时间。旧 SQL 要求 seller 的本地 t <= funding transaction.block_time、buyer 的本地 t >= funding block_time 且 buyer.t-seller.t 在窗口内。wallet_trades.t 是本地读入时间/摘要时间，不是链上 blockTime；因此一个本地时钟/消费延迟与 RPC blockTime 不一致的合法路径可能被 SQL 静默过滤，而系统没有告诉 AI “路径存在但时间证据冲突”。
+
+**协议反证**：Solana getTransaction 明确同时返回 slot 与 blockTime；slot 是交易被处理所在 slot，而 blockTime 是 estimated production time，且可以为 null。getBlock 还提供同一 slot 内的 transactions 顺序；当前项目已有 block_tx_index 责任层。因此跨 Mint 候选的链上先后应优先使用 slot，估计时间只用于窗口证据，而不是用本地消费时间做硬过滤。citeturn268674search0turn268674search1
+
+**原始源码缺陷**：server/economic-events.mjs::crossMintCandidates() 原 SQL 使用 a.t / b.t 与 t.block_time*1000 比较；这把本地 wallet_trades 时间和 RPC estimated blockTime 混为同一时钟。recipientOutcomes() 后续又按 sold_at 本地时间过滤 cross-Mint 候选。
+
+**原位修正**：
+1. crossMintCandidates() 删除 a.t/b.t 对 funding blockTime 的硬过滤，改用已有 ta.slot < funding.slot < tb.slot 作为 canonical ordering。
+2. 同时返回 seller/funding/buyer 的 RPC block_time，并计算 timingEvidence：WITHIN_ESTIMATED_TIME_WINDOW、CHAIN_ORDER_TIME_CONFLICT、TIME_WINDOW_UNKNOWN、OUTSIDE_ESTIMATED_TIME_WINDOW。
+3. recipientOutcomes() 的 cross-Mint follow-up 改用 sell_slot > transfer slot + timingEvidence，而不再使用本地 sold_at 作为链上顺序/窗口过滤。
+4. test/wallet-evidence-chain.test.mjs 增加本地 wallet_trade 时间故意偏移的反例：同一 canonical slot 路径仍必须被发现并标为 WITHIN_ESTIMATED_TIME_WINDOW。
+
+**重要限制**：本轮不是证明任何真实主网资金关系成立。crossMintCandidates 仍只覆盖已有 wallet_trades + 已捕获 System SOL transfers；接收地址/买入地址不能因此被认定为同一控制者，SOL transfer 也不能因此被认定为唯一资金来源。没有真实主网 replay，不能估计该类时间偏移的实际发生率。
+
+**证据等级**：
+- 源码：CODE_OBSERVED / COMMITTED（c8d135f、f1737da、5391f82）。
+- 离线回归：COMMITTED（4810f209），但当前最新 HEAD 尚未有可核验 GitHub Actions run，故 CI=UNKNOWN。
+- 真实主网：UNKNOWN。
+- 模型解释：不涉及；仍由 AI facts 的 provenance/unknowns 约束。
+
+**下一阻断 / 可证伪条件**：先取得一个许可的 archived transaction/block 样本，验证同一跨 Mint 路径的 sell slot → funding slot → buy slot 与 blockTime 三层关系；特别寻找 blockTime null/异常或同 slot 情况。如果真实样本与 slot-first 规则一致，R-64 停止，不继续增加时间模型；若同 slot 需要 block transaction index 才能判定，再只扩充现有 block order responsibility layer。
