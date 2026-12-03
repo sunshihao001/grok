@@ -13,7 +13,7 @@ process.env.BLIX_MARKET_FEEDS='0';
 const { db } = await import('../server/db.js');
 const wallets=await import('../server/wallets.js');
 const wtrack=await import('../server/wtrack.js');
-const { decodeEvidence, recipientOutcomes, recipientCandidates, transactionEvidence, walletProcessing, recordBlockTransactionOrder } = await import('../server/economic-events.mjs');
+const { decodeEvidence, recipientOutcomes, recipientCandidates, transactionEvidence, walletProcessing, recordBlockTransactionOrder, crossMintCandidates } = await import('../server/economic-events.mjs');
 const { checkpointWalletPage, pendingWalletSignatures } =
   await import('../server/wallet-signature-coverage.mjs');
 
@@ -205,6 +205,16 @@ test('full read-only economic chain survives a post-capture failure and keeps ca
   assert.deepEqual(result.rows[0].inventoryProvenance,['AMOUNT_COMPATIBLE_BUT_PROVENANCE_UNPROVEN']);
   assert.equal(result.rows[0].crossMintCandidates[0].buy_sig,'C-buys-N');
   assert.match(result.interpretation,/NOT transferred-inventory provenance or common control/);
+
+  // Local wallet_trade timestamps can be skewed relative to the canonical RPC block_time.
+  // Cross-Mint ordering must therefore use the captured transaction slots first and expose
+  // the estimated-time window as evidence, rather than silently dropping a valid path.
+  db.prepare('UPDATE wallet_trades SET t=? WHERE sig=? AND wallet=?').run((second+1200)*1000,'B-sells-M',B);
+  db.prepare('UPDATE wallet_trades SET t=? WHERE sig=? AND wallet=?').run((second+10)*1000,'C-buys-N',C);
+  const skewed = crossMintCandidates(db,B,24,10);
+  assert.equal(skewed.rows.length,1);
+  assert.equal(skewed.rows[0].buy_sig,'C-buys-N');
+  assert.equal(skewed.rows[0].timingEvidence,'WITHIN_ESTIMATED_TIME_WINDOW');
 
   // Counterexample: a later same-Mint sell can exceed the transferred amount.
   // It is still a real local sell observation, but cannot be fully attributed to A's single transfer.
