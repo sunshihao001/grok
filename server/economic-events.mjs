@@ -230,7 +230,7 @@ export function crossMintCandidates(db, address, maxHours = 24, limit = 40) {
   const rows = db.prepare(`SELECT a.wallet seller, a.mint sold_mint, a.sig sell_sig, a.t sold_at, a.sol sell_sol,
     b.wallet buyer, b.mint bought_mint, b.sig buy_sig, b.t bought_at,
     x.sig funding_sig, x.outer_i, x.inner_i, x.amount_raw funding_lamports,
-    ta.slot sell_slot, t.slot funding_slot, tb.slot buy_slot
+    ta.slot sell_slot, ta.block_time sell_block_time, t.slot funding_slot, t.block_time funding_block_time, tb.slot buy_slot, tb.block_time buy_block_time
     FROM wallet_trades a
     JOIN econ_transactions ta ON ta.sig=a.sig AND ta.status='RPC_OBSERVED'
     JOIN econ_instructions x ON x.from_owner=a.wallet AND x.kind='SOL_TRANSFER'
@@ -243,10 +243,16 @@ export function crossMintCandidates(db, address, maxHours = 24, limit = 40) {
       AND x.to_owner!=a.wallet ORDER BY tb.slot DESC LIMIT ?`)
     .all(address,Math.max(1,Math.min(100,limit)));
   const rowsWithTiming = rows.map(r => {
-    const sellTime = Number.isFinite(r.sell_slot) && Number.isFinite(r.funding_slot) && Number.isFinite(r.buy_slot)
-      ? { ordering: 'SLOT_ORDERED' } : { ordering: 'ORDER_UNKNOWN' };
-    const sellBlock = r.sell_at;
-    return { ...r, timingEvidence: sellTime };
+    const haveTimes = [r.sell_block_time, r.funding_block_time, r.buy_block_time].every(Number.isFinite);
+    const elapsed = haveTimes ? r.buy_block_time - r.sell_block_time : null;
+    const timingEvidence = !haveTimes
+      ? 'TIME_WINDOW_UNKNOWN'
+      : r.funding_block_time < r.sell_block_time || r.buy_block_time < r.funding_block_time
+        ? 'CHAIN_ORDER_TIME_CONFLICT'
+        : elapsed <= window / 1000
+          ? 'WITHIN_ESTIMATED_TIME_WINDOW'
+          : 'OUTSIDE_ESTIMATED_TIME_WINDOW';
+    return { ...r, timingEvidence };
   });
   return { address, windowMs: window, coverage: 'WALLET_TRADES_AND_CAPTURED_SYSTEM_TRANSFERS_ONLY',
     interpretation: 'TEMPORAL_FUNDING_PATH_CANDIDATE_NOT_LAMPORT_PROVENANCE_OR_COMMON_CONTROL',
