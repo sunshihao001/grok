@@ -239,12 +239,18 @@ export function crossMintCandidates(db, address, maxHours = 24, limit = 40) {
     JOIN econ_transactions tb ON tb.sig=b.sig AND tb.status='RPC_OBSERVED'
     WHERE a.wallet=? AND a.side='sell'
       AND ta.slot<t.slot AND t.slot<tb.slot
-      AND a.t<=t.block_time*1000
-      AND b.t>=t.block_time*1000 AND b.t-a.t<=? AND x.to_owner IS NOT NULL
+      AND x.to_owner IS NOT NULL
       AND x.to_owner!=a.wallet ORDER BY tb.slot DESC LIMIT ?`)
-    .all(address,window,Math.max(1,Math.min(100,limit)));
+    .all(address,Math.max(1,Math.min(100,limit)));
+  const rowsWithTiming = rows.map(r => {
+    const sellTime = Number.isFinite(r.sell_slot) && Number.isFinite(r.funding_slot) && Number.isFinite(r.buy_slot)
+      ? { ordering: 'SLOT_ORDERED' } : { ordering: 'ORDER_UNKNOWN' };
+    const sellBlock = r.sell_at;
+    return { ...r, timingEvidence: sellTime };
+  });
   return { address, windowMs: window, coverage: 'WALLET_TRADES_AND_CAPTURED_SYSTEM_TRANSFERS_ONLY',
-    interpretation: 'TEMPORAL_FUNDING_PATH_CANDIDATE_NOT_LAMPORT_PROVENANCE_OR_COMMON_CONTROL', rows };
+    interpretation: 'TEMPORAL_FUNDING_PATH_CANDIDATE_NOT_LAMPORT_PROVENANCE_OR_COMMON_CONTROL',
+    rows: rowsWithTiming };
 }
 // Report pre-upgrade or dropped-feed signatures that have wallet trades but no full RPC capture.
 // This is a gap index, not an RPC call or proof that history can be retrieved.
