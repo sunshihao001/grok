@@ -226,6 +226,8 @@ export function crossMintCandidates(db, address, maxHours = 24, limit = 40) {
   if (!evidenceAvailable(db)) return { address, coverage: 'EVIDENCE_NOT_INITIALIZED',
     interpretation: 'Local evidence index unavailable, not a claim of no funding', rows: [] };
   // Use the existing wallet ledger as a hypothesis source. It is not an execution-level asset ledger.
+  // Chain order is (slot, transactionIndex) when both are captured. A same-slot edge
+  // without both indexes remains UNKNOWN rather than being invented.
   const window = Math.max(1, Math.min(168, maxHours)) * 3600_000;
   const rows = db.prepare(`SELECT a.wallet seller, a.mint sold_mint, a.sig sell_sig, a.t sold_at, a.sol sell_sol,
     b.wallet buyer, b.mint bought_mint, b.sig buy_sig, b.t bought_at,
@@ -238,9 +240,11 @@ export function crossMintCandidates(db, address, maxHours = 24, limit = 40) {
     JOIN wallet_trades b ON b.wallet=x.to_owner AND b.side='buy' AND b.mint!=a.mint
     JOIN econ_transactions tb ON tb.sig=b.sig AND tb.status='RPC_OBSERVED'
     WHERE a.wallet=? AND a.side='sell'
-      AND ta.slot<t.slot AND t.slot<tb.slot
       AND x.to_owner IS NOT NULL
-      AND x.to_owner!=a.wallet ORDER BY tb.slot DESC LIMIT ?`)
+      AND x.to_owner!=a.wallet
+      AND (ta.slot<t.slot OR (ta.slot=t.slot AND ta.block_tx_index IS NOT NULL AND t.block_tx_index IS NOT NULL AND ta.block_tx_index<t.block_tx_index))
+      AND (t.slot<tb.slot OR (t.slot=tb.slot AND t.block_tx_index IS NOT NULL AND tb.block_tx_index IS NOT NULL AND t.block_tx_index<tb.block_tx_index))
+      ORDER BY tb.slot DESC, tb.block_tx_index DESC LIMIT ?`)
     .all(address,Math.max(1,Math.min(100,limit)));
   const rowsWithTiming = rows.map(r => {
     const haveTimes = [r.sell_block_time, r.funding_block_time, r.buy_block_time].every(Number.isFinite);
