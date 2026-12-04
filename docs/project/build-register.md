@@ -725,3 +725,32 @@
 - 模型解释：不涉及；仍由 AI facts 的 provenance/unknowns 约束。
 
 **下一阻断 / 可证伪条件**：先取得一个许可的 archived transaction/block 样本，验证同一跨 Mint 路径的 sell slot → funding slot → buy slot 与 blockTime 三层关系；特别寻找 blockTime null/异常或同 slot 情况。如果真实样本与 slot-first 规则一致，R-64 停止，不继续增加时间模型；若同 slot 需要 block transaction index 才能判定，再只扩充现有 block order responsibility layer。
+
+
+## 2026-12-04｜R-65：跨 Mint 候选在同一 slot 内会被旧严格 slot 比较静默漏掉；现有 block_tx_index 可安全补回
+
+**本轮选择原因**：R-64 已修正本地 wallet_trades.t 不应作为链上先后过滤条件，但回读最新 crossMintCandidates() 后发现仍有一个更窄、可直接复现的漏报：SQL 仍要求 ta.slot < t.slot AND t.slot < tb.slot。因此即使现有 econ_transactions.block_tx_index 已记录，同一 slot 内按交易顺序成立的 sell → SOL funding → next-Mint buy 也会被直接排除。这属于真实候选漏检，不是继续增加时间模型。
+
+**官方协议依据**：Solana getTransaction 的确认交易结构包含 slot、estimated blockTime，以及在 Agave v4.0+ 节点上可提供的 transactionIndex；官方 JSON 结构明确说明 transactionIndex 是交易在其 block 中从 0 开始的位置。getBlock 返回一个 slot 的交易数组，且 signatures 与交易顺序对应。因此 (slot, transactionIndex) 可以作为已有证据表中的链上顺序；缺少同 slot 两侧 index 时必须保持 UNKNOWN。citeturn506699search0turn506699search11
+
+**跨项目反证**：shaurya35/solana-realtime-indexer 将 slot/gap/recovery 作为索引器的核心事实，并用真实 mainnet golden fixture + verify-range 验证连续性；Hiraeth010/escapement-indexer 也明确以 slots 而不是 seconds 作为可复现账本顺序。两者支持“slot 是主顺序轴、时间是辅助证据”的工程取向，但不证明 Blix 当前跨 Mint 业务关系在主网上准确。citeturn506699search4turn506699search1
+
+**已实施（现有责任层，最小可逆）**：
+1. server/economic-events.mjs::crossMintCandidates() 改为 (slot, block_tx_index) 有条件排序：不同 slot 直接按 slot；同 slot 只有当 sell→funding、funding→buy 两侧的 block_tx_index 都存在且严格递增时才保留。
+2. 没有 block index 的同-slot候选不猜、不降级为时间排序，直接保持未观察候选，避免把同 slot 的执行顺序伪造出来。
+3. 原有 timingEvidence 继续只承担 estimated blockTime 窗口/冲突说明，不承担链上先后。
+4. test/wallet-evidence-chain.test.mjs 增加正反例：同 slot + 已记录 block order 必须发现跨 Mint candidate；清空三笔 block_tx_index 后同 slot candidate 必须消失，保持 UNKNOWN。
+
+**证据等级**：
+- 源码：CODE_OBSERVED / COMMITTED（1676256e、3351a15f）。
+- 离线回归：CODE_PRESENT / CI_PENDING；当前最新 HEAD 尚无可核验 GitHub Actions run，故 CI = UNKNOWN。
+- 真实主网同-slot跨 Mint 发生率：UNKNOWN。
+- 真实主网 archived replay：UNKNOWN。
+- SOL transfer 是否唯一资金来源：UNKNOWN。
+- 钱包是否同一控制者：UNKNOWN。
+- 库存/PnL：UNKNOWN。
+- 模型解释：未涉及；仍保持 candidate-only / no-common-control 语义。
+
+**未做**：没有启动原 Blix server、没有调用实时主网 RPC、没有交易/签名/广播/部署、没有合并 PR #23/#24、没有新增供应商或状态机。
+
+**下一项阻断 / 可证伪条件**：需要一个许可的 finalized archived mainnet block/transaction 样本，验证三笔真实交易在同一 slot 时 (slot, transactionIndex) 与当前 SQL 条件一致；若样本中同-slot候选存在且 index 可取得，R-65 的修正成立。若历史节点/响应不提供 index，则保持 UNKNOWN，不再以 blockTime 猜顺序。
