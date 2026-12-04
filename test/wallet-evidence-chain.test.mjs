@@ -216,6 +216,44 @@ test('full read-only economic chain survives a post-capture failure and keeps ca
   assert.equal(skewed.rows[0].buy_sig,'C-buys-N');
   assert.equal(skewed.rows[0].timingEvidence,'WITHIN_ESTIMATED_TIME_WINDOW');
 
+  // Same-slot cross-Mint path: slot equality is not enough, but the existing block
+  // transaction index can establish deterministic order without adding another source.
+  const sameSlotSellTx=tx('B-same-slot-sell-cross',second+300,[B,'FUNDING-CROSS',POOL,'ATA_B','ATA_POOL',TOKEN],{
+    pre:[2e9,1e9,1e9,0,0],post:[1.75e9-5000,1.25e9,1e9,0,0],
+    preToken:[bal(2,B,M,100_000_000),bal(3,POOL,M,0)],
+    postToken:[bal(2,B,M,0),bal(3,POOL,M,100_000_000)],
+    ix:[tok('ATA_B','ATA_POOL',M,100_000_000)]
+  });
+  const sameSlotFundingTx=tx('B-same-slot-funding-cross',second+300,[B,C,'FUNDING-CROSS'],{
+    pre:[1.75e9-5000,1e9,1e9],post:[1.75e9-10000,1e9+500_000_000,1e9],
+    ix:[sol(B,C,500_000_000)]
+  });
+  const sameSlotBuyTx=tx('C-same-slot-buy-cross',second+300,[C,'POOL-N','ATA_C','ATA_POOL_N',TOKEN],{
+    pre:[1e9,1e9,0,0],post:[1.5e9-5000,0.5e9,0,0],
+    preToken:[bal(2,C,N,0),bal(3,'POOL-N',N,100_000_000)],
+    postToken:[bal(2,C,N,100_000_000),bal(3,'POOL-N',N,0)],
+    ix:[tok('ATA_POOL_N','ATA_C',N,100_000_000)]
+  });
+  await wallets.readTx({address:B},{sig:'B-same-slot-sell-cross',t:(second+300)*1000,quiet:true},()=>{},sameSlotSellTx);
+  await wallets.readTx({address:B},{sig:'B-same-slot-funding-cross',t:(second+300)*1000,quiet:true},()=>{},sameSlotFundingTx);
+  await wallets.readTx({address:C},{sig:'C-same-slot-buy-cross',t:(second+300)*1000,quiet:true},()=>{},sameSlotBuyTx);
+  recordBlockTransactionOrder(db,{slot:sameSlotSellTx.slot,transactions:[
+    {transaction:{signatures:['B-same-slot-sell-cross']}},
+    {transaction:{signatures:['B-same-slot-funding-cross']}},
+    {transaction:{signatures:['C-same-slot-buy-cross']}},
+  ]});
+  const sameSlotCross=crossMintCandidates(db,B,24,20).rows.find(x=>x.buy_sig==='C-same-slot-buy-cross');
+  assert.ok(sameSlotCross,'same-slot cross-Mint path should be retained when block order is captured');
+  assert.equal(sameSlotCross.sell_slot,sameSlotCross.funding_slot);
+  assert.equal(sameSlotCross.funding_slot,sameSlotCross.buy_slot);
+  assert.equal(sameSlotCross.timingEvidence,'WITHIN_ESTIMATED_TIME_WINDOW');
+
+  // Without block indexes, the same-slot path must remain UNKNOWN and not be inferred.
+  db.prepare('UPDATE econ_transactions SET block_tx_index=NULL WHERE sig IN (?,?,?)')
+    .run('B-same-slot-sell-cross','B-same-slot-funding-cross','C-same-slot-buy-cross');
+  const sameSlotUnknown=crossMintCandidates(db,B,24,20).rows.find(x=>x.buy_sig==='C-same-slot-buy-cross');
+  assert.equal(sameSlotUnknown,undefined);
+
   // Counterexample: a later same-Mint sell can exceed the transferred amount.
   // It is still a real local sell observation, but cannot be fully attributed to A's single transfer.
   const largerSell=tx('B-sells-more-M',second+100,[B,POOL,'ATA_B','ATA_POOL',TOKEN],
