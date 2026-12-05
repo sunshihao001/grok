@@ -59,8 +59,14 @@ export function checkpointWalletPage(db,{wallet,rows,priorAnchor=null,first=fals
       ever_initial_sample=MAX(wallet_sig_windows.ever_initial_sample,excluded.ever_initial_sample)`)
       .run(wallet,observedAt,priorAnchor,newest,oldest,rows.length,reached?1:0,
         observation,first?1:0,(!first&&!reached)?1:0,(!first&&!reached)?observedAt:null,first?1:0);
+    // A truncated/lost-anchor window must not advance the durable cursor past
+    // an unverified gap: doing so would make the next poll start after the
+    // missing interval and could permanently skip older signatures. Initial
+    // sampling is intentionally partial, so it may establish its newest sample
+    // as the cursor; only incremental scans with a verified boundary may move it.
+    const nextAnchor = first || reached ? newest : priorAnchor;
     const changed=db.prepare('UPDATE wallets SET last_poll=?,last_sig=COALESCE(?,last_sig),backfilled=1 WHERE address=?')
-      .run(observedAt,newest,wallet);
+      .run(observedAt,nextAnchor,wallet);
     if(changed.changes!==1)throw new Error('wallet cursor update missing');
     if(own)db.exec('COMMIT');
     return {wallet,newest,oldest,observation,signaturesFound:rows.length};
