@@ -754,3 +754,52 @@
 **未做**：没有启动原 Blix server、没有调用实时主网 RPC、没有交易/签名/广播/部署、没有合并 PR #23/#24、没有新增供应商或状态机。
 
 **下一项阻断 / 可证伪条件**：需要一个许可的 finalized archived mainnet block/transaction 样本，验证三笔真实交易在同一 slot 时 (slot, transactionIndex) 与当前 SQL 条件一致；若样本中同-slot候选存在且 index 可取得，R-65 的修正成立。若历史节点/响应不提供 index，则保持 UNKNOWN，不再以 blockTime 猜顺序。
+
+## 2026-12-05｜R-66：增量签名扫描在“窗口未验证”时仍会推进 last_sig，存在永久跳过旧签名的恢复缺口
+
+本轮最高价值缺口：R-65/PR #25 已把 recipient 的 blockTime 秒/毫秒单位问题和同slot顺序门槛列为候选修正；继续回读同一条链的工程恢复层，发现更基础的实际风险：pageSignatures() 在增量扫描无法到达既有 last_sig 时会返回 reached=false，但 checkpointWalletPage() 原实现仍无条件把 wallets.last_sig 更新成当前页的 newest signature。这样下一轮会从 newest 继续向后查，原来未验证的 newest→old anchor 区间可能被永久跳过。现有 wallet_sig_windows.gaps_seen 只能记录“有缺口”，不能恢复已经越过的 cursor，因此这是实际的 resume correctness 缺口。
+
+源码依据：
+- server/wallets.js::pageSignatures() 已明确：reached=false 表示 bounded window / anchor 未验证，旧区间可能缺失。
+- server/wallets.js::pollOne() 会把 all 交给现有 checkpointWalletPage()，随后再 enqueue；因此 checkpoint 的 cursor 是否推进直接决定下一次历史扫描起点。
+- 原 server/wallet-signature-coverage.mjs::checkpointWalletPage() 无论 reached 是否为真都写入 newest。
+- 这与函数自身语义冲突：它记录 WINDOW_TRUNCATED_OR_ANCHOR_LOST，却同时把 durable cursor 越过了该未验证区间。
+
+可复现反例：
+1. 当前 last_sig=known-anchor。
+2. 下一次增量页得到 newest,middle，但 RPC page budget 到期，reached=false。
+3. 旧实现把 last_sig 改成 newest。
+4. 下一轮使用 until=newest，不会再以 known-anchor 为边界扫描中间缺口；即使数据库保留 gaps_seen=1，这些尚未返回的旧签名没有自动重放入口。
+5. 新实现：只有 first=true 或 reached=true 才推进到 newest；增量窗口未验证时保留 priorAnchor，同时保留当前页 jobs。
+
+原位修正：
+- server/wallet-signature-coverage.mjs：增加 nextAnchor = first || reached ? newest : priorAnchor；只有初始样本或确认到 anchor 的增量扫描才移动 durable cursor。
+- test/wallet-signature-coverage.test.mjs：增加截断窗口回归，要求 last_sig 仍为 known-anchor、缺口状态保留、当前页签名仍进入 durable jobs。
+- 没有新增表、采集器、RPC、状态机或 AI Agent；复用现有 wallet_sig_jobs / wallet_sig_windows / econ_wallet_processing。
+
+跨层反证：
+- 当前 PR #25 已把同一 wallet reader 的“可恢复 checkpoint”作为工作项，但其候选 diff 只修 recipient block_time 秒/毫秒单位与测试，没有解决 checkpointWalletPage() cursor advancement 问题。因此本轮不是重复 PR #25，而是对其恢复承诺做反例审计。
+- Solana 官方将交易的 blockTime 定义为 Unix timestamp seconds，transactionIndex 为 block 内位置；这支持继续把时间单位与账本顺序分开处理，而不能用“有一个新 cursor”替代未验证的链上历史边界。citeturn929334search0turn929334search2turn929334search6
+
+提交：
+- 786591d：防止 truncated wallet scan 推进 durable cursor。
+- 63a8d52：新增恢复回归测试。
+- 当前最新台账提交随后包含本条 R-66。
+
+证据等级：
+- CODE_OBSERVED / COMMITTED: 是。
+- OFFLINE_REGRESSION_COMMITTED: 是；测试为网络无关 SQLite 单元回归。
+- GITHUB_CI: 本轮提交后需按最新 HEAD 单独核验；不能继承历史绿色。
+- ARCHIVED_REAL_REPLAY: UNKNOWN。
+- REAL_MAINNET_HISTORY_COMPLETENESS: UNKNOWN。
+- MODEL_INTERPRETATION: 不适用。
+- ECONOMIC_OPPORTUNITY_VALUE: UNKNOWN。
+
+错误与边界：
+- 修复只保证未验证窗口不会被 durable cursor 静默越过；不保证 RPC 本身提供完整历史。
+- reached=true 只说明本次增量扫描触达既有 anchor，不证明 wallet lifetime completeness；现有 historyComplete=false 保持不变。
+- 初始 25 条样本仍是 INITIAL_SAMPLE_ONLY，不能解释为全历史。
+- 如果 prior anchor 本身已经不可被 provider 找到，系统仍只能报告 gap；不能通过把 cursor 向前移动来制造连续历史。
+
+下一件最高价值工作 / 可证伪条件：
+先对 R-66 的最新 HEAD 做 GitHub Node24 evidence/security CI；随后只做一个恢复验收：构造“page budget 未触达旧 anchor → restart → 下一轮仍从旧 anchor 继续”的离线两轮测试。如果 CI 与回归均通过，R-66 停止，不再增加第三套恢复状态；下一业务价值最高的工作再回到一个许可的真实 archived Mint/transaction，验证 recipient→sell→fund→next-Mint 的完整链路。若真实归档不可得，保持 UNKNOWN，不以更多 synthetic 代替主网证据。
