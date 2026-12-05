@@ -123,3 +123,16 @@ test('a chain-failed signature is indexed but not added to successful transactio
  assert.equal(pendingWalletSignatures(d,A).length,0);
  assert.equal(walletSignatureCoverage(d,A).counts.find(x=>x.state==='CHAIN_FAILED').n,1);d.close();
 });
+
+
+test('truncated incremental window does not advance cursor past the unverified gap',()=>{
+ const d=open();
+ d.prepare('UPDATE wallets SET last_sig=? WHERE address=?').run('known-anchor',A);
+ checkpointWalletPage(d,{wallet:A,rows:[row('newest',3000),row('middle',2900)],priorAnchor:'known-anchor',first:false,reached:false,observedAt:9000});
+ assert.equal(d.prepare('SELECT last_sig FROM wallets WHERE address=?').get(A).last_sig,'known-anchor');
+ const c=walletSignatureCoverage(d,A);
+ assert.equal(c.conclusion,'WINDOW_TRUNCATED_OR_ANCHOR_LOST');
+ assert.equal(c.unresolvedHistoricalRisk,true);
+ assert.deepEqual(pendingWalletSignatures(d,A).map(x=>x.sig),['newest','middle']);
+ d.close();
+});
