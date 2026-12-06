@@ -803,3 +803,22 @@
 
 下一件最高价值工作 / 可证伪条件：
 先对 R-66 的最新 HEAD 做 GitHub Node24 evidence/security CI；随后只做一个恢复验收：构造“page budget 未触达旧 anchor → restart → 下一轮仍从旧 anchor 继续”的离线两轮测试。如果 CI 与回归均通过，R-66 停止，不再增加第三套恢复状态；下一业务价值最高的工作再回到一个许可的真实 archived Mint/transaction，验证 recipient→sell→fund→next-Mint 的完整链路。若真实归档不可得，保持 UNKNOWN，不以更多 synthetic 代替主网证据。
+
+
+## 2026-12-06｜R-67：最新 HEAD 的 CI 反证发现 holders 供应量改动含字面量 \\n，导致 Node 模块 SyntaxError
+
+本轮首先核查 R-66 后的真实 CI。GitHub Actions 对 HEAD b10a6fbe 的 Node24 tests 为 FAIL、audit 为 PASS、web build 为 PASS；失败日志暴露 server/holders.js 的 seedBook() 在 R-61 supply provenance 改动中写入了字面量 \\n，而不是源码换行，Node 解析时直接报 SyntaxError: Invalid or unexpected token。该缺陷属于真实代码阻断，不是 R-66 的 wallet cursor 逻辑。
+
+原始源码依据：GitHub commit 7a78adf 的 diff 将 getTokenSupply 段作为 R-61 修改写入；当前文件回读确认 8 个字面量 \\n。数字校验也需要恢复为正常 JavaScript 正则 /^\\d+$/。
+
+已实施最小可逆修正：只修复 server/holders.js 的源码转义，恢复实际换行和正常数字正则；不删除 holders/supply provenance 功能，不改变原 Blix 产品入口，不启动 server/RPC，不触碰交易/签名。
+
+提交：6ac9fbb8a957bc128c1f541d5ef827c5b5e7be64。
+
+CI：R-66 的 tests run 47509615268 = FAIL；audit 47509615208 = PASS；web build = PASS。修复后的 6ac9fbb8 截至本轮尚未产生新的 GitHub Actions run，因此 CI = PENDING/UNKNOWN，不能声称修复通过。
+
+同一次 Node24 日志还显示独立失败：ai-economic-workflow capability/invalid-followup、economic-events 跨-Mint synthetic fixture、本地 SQLite follow-up/recipient-sell fixtures。没有把这些不同问题一起修改。R-65 跨-Mint失败需重新检查 fixture 是否提供 block_tx_index；若没有，同-slot candidate 被拒绝可能正是新证据门槛，而非代码错误。
+
+证据等级：holders 源码缺陷 = CODE_OBSERVED / FIX_COMMITTED；CI失败 = REAL_GITHUB_CI；修复后CI = UNKNOWN；真实主网 holders supply = UNKNOWN；真实跨-Mint = UNKNOWN；AI解释 = UNVERIFIED_MODEL_INTERPRETATION。
+
+下一阻断：先核实 6ac9fbb8 的 Node24 tests + evidence/security CI；SyntaxError 消失后再逐项隔离剩余失败，不通过删除测试或放宽 UNKNOWN/证据门槛换取绿色 CI。
