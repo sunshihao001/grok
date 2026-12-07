@@ -59,7 +59,8 @@ export async function run({ mint, read, now = Date.now } = {}) {
   if (h && h.mint !== mint) unknowns.push("Holder Mint is bound only by the request path; response identity is unverified.");
   if (h && !supplyBasis) unknowns.push("Holder percentage denominator is unavailable or malformed.");
   if (supplyBasis?.source === "DEFAULT_1B_ASSUMPTION") unknowns.push("Holder percentages use an assumed one-billion-token denominator, not verified supply.");
-  if (supplyBasis?.source === "JUPITER_REPORTED") unknowns.push("Holder percentage denominator is supplier-reported, not independently chain-verified.");\n  if (supplyBasis?.source === "SOLANA_RPC_REPORTED") unknowns.push("Holder percentage denominator is reported by Solana RPC at the recorded commitment slot; holder balances are a separate snapshot and are not claimed to be atomically co-slotted.");
+  if (supplyBasis?.source === "JUPITER_REPORTED") unknowns.push("Holder percentage denominator is supplier-reported, not independently chain-verified.");
+  if (supplyBasis?.source === "SOLANA_RPC_REPORTED") unknowns.push("Holder percentage denominator is reported by Solana RPC at the recorded commitment slot; holder balances are a separate snapshot and are not claimed to be atomically co-slotted.");
   if (top.length !== rawTop.length) unknowns.push("Malformed holder rows were omitted; coverage is not established.");
   if (h && h.partial !== false) unknowns.push("Holder ledger reports missing or unverified coverage.");
   if (!token.ok || !facts.token) unknowns.push("Token details are unavailable or mismatched.");
