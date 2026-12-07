@@ -822,3 +822,26 @@ CI：R-66 的 tests run 47509615268 = FAIL；audit 47509615208 = PASS；web buil
 证据等级：holders 源码缺陷 = CODE_OBSERVED / FIX_COMMITTED；CI失败 = REAL_GITHUB_CI；修复后CI = UNKNOWN；真实主网 holders supply = UNKNOWN；真实跨-Mint = UNKNOWN；AI解释 = UNVERIFIED_MODEL_INTERPRETATION。
 
 下一阻断：先核实 6ac9fbb8 的 Node24 tests + evidence/security CI；SyntaxError 消失后再逐项隔离剩余失败，不通过删除测试或放宽 UNKNOWN/证据门槛换取绿色 CI。
+
+## 2026-12-07｜R-68：CI 反证继续发现 mint-facts 中第二处字面量 \\n，修复后等待最新 HEAD 复验
+
+本轮先核查 R-67 修复后的真实源码，而不是把 6ac9fbb8 视为已经通过。对 PR #23 当前 HEAD 回读发现，R-61 supply provenance 同批修改不只在 server/holders.js 存在字面量 \\n；server/intelligence/mint-facts.mjs 的 JUPITER_REPORTED unknown 分支后也存在同类字面量换行。该文件会被既有 ai-workflow / intelligence-layer 测试直接 import，因此它解释了 R-67 失败后的 AI workflow / mint-facts registry 连锁失败，而不是一个独立业务逻辑结论。
+
+真实 CI 反证：GitHub run 47509615268 在 b10a6fbe 上 Node24 test/evidence 均失败；日志同时给出 holders.js SyntaxError。进一步对当前 PR #23 patch 与源码回读发现 mint-facts.mjs 同样包含源码级字面量换行。旧 run 中 PR24 AI workflow calls PR23 offline evidence 与 integration with existing mint-facts registry 的失败分别表现为第二工具未执行、GET paths 未被调用；这与 mint-facts import 失败相符：execute 捕获模块加载错误后，后续 follow-up/reader 断言自然无法成立。该解释基于源码与 CI 日志，可复现但在修复后仍需 CI 反证。
+
+原位修正：
+- server/intelligence/mint-facts.mjs：仅把源码字面量 \\n 恢复为真正 JavaScript 换行；不改变 supply provenance、holder unknowns 或 capability contract。
+- 提交 06407488e306e08e44c629cf5082777a58c4eb9d。
+- 未修改 AI workflow 流程、未放宽工具门槛、未删除失败测试。
+
+证据等级：
+- holders.js R-67 修复：CODE_OBSERVED / COMMITTED（6ac9fbb8）。
+- mint-facts R-68 修复：CODE_OBSERVED / COMMITTED（06407488）。
+- R-67 原始 CI：REAL_GITHUB_CI / FAIL（Node24 test；audit/web build PASS）。
+- 06407488 修复后 GitHub Actions：当前尚无 workflow run，CI=UNKNOWN；不能写 PASS。
+- AI workflow真实模型：NOT RUN；模型解释仍 UNVERIFIED。
+- 真实主网经济证据：UNKNOWN。
+
+错误与反例：不能因为旧 CI 中 AI workflow 只有两个失败测试就直接修改 AI capability 选择逻辑；源码表明两个失败均可能由下游 capability module import failure 触发。必须先让模块恢复可解析，再观察剩余失败。如果最新 CI 仍失败，再逐个处理真实责任层。
+
+下一阻断 / 可证伪条件：最新 HEAD 首先应证明 mint-facts 与 holders.js 均可被 Node24 import；随后检查 ai-economic-workflow 的 follow-up 是否恢复为 mint-facts → mint-economic-evidence，以及原有 wallet-evidence-chain / cross-Mint fixtures 的剩余失败。若这些通过，再继续真实 archived Mint/transaction replay；不以 synthetic 绿灯代替主网证据。
