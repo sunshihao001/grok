@@ -845,3 +845,49 @@ CI：R-66 的 tests run 47509615268 = FAIL；audit 47509615208 = PASS；web buil
 错误与反例：不能因为旧 CI 中 AI workflow 只有两个失败测试就直接修改 AI capability 选择逻辑；源码表明两个失败均可能由下游 capability module import failure 触发。必须先让模块恢复可解析，再观察剩余失败。如果最新 CI 仍失败，再逐个处理真实责任层。
 
 下一阻断 / 可证伪条件：最新 HEAD 首先应证明 mint-facts 与 holders.js 均可被 Node24 import；随后检查 ai-economic-workflow 的 follow-up 是否恢复为 mint-facts → mint-economic-evidence，以及原有 wallet-evidence-chain / cross-Mint fixtures 的剩余失败。若这些通过，再继续真实 archived Mint/transaction replay；不以 synthetic 绿灯代替主网证据。
+
+## 2026-12-08｜R-69：recipient follow-up 的 same-slot cross-Mint 候选仍被第二层过滤静默漏掉
+
+本轮先核实最新 PR #23 HEAD 52e2a435、PR #24 与真实 GitHub Actions。最新 Node24 tests run 47802800717 仍为 FAIL（90/99 pass）；security 在同一 job PASS，web build PASS，audit run 47802799665 PASS。失败日志将问题分成多个责任层，不能合并成一个“AI workflow 回归”。
+
+**本轮选择原因**：R-65 已在 crossMintCandidates() 中正确允许 (slot, block_tx_index) 证明同-slot sell → funding → buy 顺序；但继续沿 recipient → follow-up → cross-Mint 的实际消费者回读发现第二层 recipientOutcomes() 又写了严格 x.sell_slot > r.slot。因此即使底层已经证明“同 slot 且 block index 明确晚于 recipient transfer”的跨 Mint 候选，上层 follow-up 仍会把它过滤掉。最新 CI 的失败 wallet-evidence-chain.test.mjs:246 正好是这一反例：same-slot cross-Mint path should be retained when block order is captured。
+
+**原始源码依据**：
+- server/economic-events.mjs::crossMintCandidates() 已按 (slot, block_tx_index) 处理同-slot顺序；无 index 时保持 UNKNOWN。
+- 同文件 recipientOutcomes() 的 cross-Mint 二次过滤原来只接受 x.sell_slot > r.slot，没有同-slot index 分支。
+- 因而同-slot候选在底层存在、在上层被静默删除；这不是模型解释问题，也不是时间窗口问题。
+
+**已实施最小可逆修正**：
+- recipientOutcomes() 现在接受 x.sell_slot > r.slot；或 x.sell_slot === r.slot 且 recipient transfer 与 cross-Mint sell 都有 block_tx_index，且 sell index 更晚。
+- 仍要求 timingEvidence === WITHIN_ESTIMATED_TIME_WINDOW。
+- 没有把 blockTime 当成链上顺序；没有放宽“缺 index 的同-slot候选”。
+- 提交：99ff82baf421caa91da3c664a1ef8e93cc7314b0。
+
+**CI真实结果（修复前 HEAD 52e2a435）**：
+- Node24 tests: FAIL，99 tests / 90 pass / 9 fail。
+- security: PASS。
+- web build: PASS。
+- audit: PASS。
+- 修复 99ff82b0 后的新 CI：截至本轮尚无可核验 run，因此 CI=UNKNOWN，不宣称绿色。
+
+**同一 CI 中其余 8 个失败不在本轮一起修改**：
+1. ai-economic-workflow: evidence[1] undefined；需要先判断 fixture/reader 与 current schema 的责任层。
+2. economic-events cross-Mint fixture：默认所有交易使用同 slot，旧测试没有提供 block index；在 R-65 规则下应更新 fixture，而不是降低生产证据门槛。
+3. recipient follow-up fixture：同样存在旧的 slot/time 假设。
+4. offline SQLite HTTP / offline mint report：当前结果为 NOT_OBSERVED_IN_CAPTURED_WINDOW，需要判断 fixture 是否给 sell transaction 完整 RPC capture；不能把 UNKNOWN 改成 positive observation。
+5. fresh evidence schema：测试直接检查 econ_transactions，但未显式初始化 evidence schema；应单独确认测试责任层。
+6. recipient ordering fixture 使用非 Solana 地址，当前 addWallet() 正确拒绝。
+7. full chain same-slot failure：本轮已修上层真实生产过滤缺口。
+
+**证据等级**：
+- 生产源码修正：CODE_OBSERVED / COMMITTED。
+- 失败反例：REAL_GITHUB_CI / reproduced on GitHub Actions。
+- 修复后 CI：UNKNOWN。
+- 真实主网 same-slot cross-Mint：UNKNOWN。
+- archived replay：UNKNOWN。
+- 钱包共同控制：UNKNOWN。
+- SOL transfer 是否唯一资金来源：UNKNOWN。
+- inventory/PnL：UNKNOWN。
+- AI interpretation：UNVERIFIED_MODEL_INTERPRETATION。
+
+**下一项最高价值工作**：先核验 99ff82b0 的最新 Node24/evidence/security CI。若 same-slot full-chain 反例消失，再逐项修正剩余测试 fixture/contract，不降低证据门槛。CI 稳定后再回到真实 archived mainnet Mint/transaction replay；没有真实归档就继续保持 UNKNOWN，不用 synthetic 测试替代主网事实。
