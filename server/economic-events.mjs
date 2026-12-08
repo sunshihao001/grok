@@ -390,7 +390,10 @@ export function recipientOutcomes(db, sender, mint = null, limit = 20, maxHours 
       return { ...sell, sellDeltaRaw, transferFeeRaw, transferNetAmountRaw, inventoryLink };
     });
     const cross = crossMintCandidates(db, r.to_owner, Math.ceil(windowMs / 3600_000), 25).rows
-      .filter(x => x.sold_mint === r.mint && x.sell_slot > r.slot && x.timingEvidence === 'WITHIN_ESTIMATED_TIME_WINDOW');
+      .filter(x => x.sold_mint === r.mint
+        && (x.sell_slot > r.slot
+          || (x.sell_slot === r.slot && r.block_tx_index !== null && x.sell_block_tx_index !== null && x.sell_block_tx_index > r.block_tx_index))
+        && x.timingEvidence === 'WITHIN_ESTIMATED_TIME_WINDOW');
     return { ...r, followupStatus: 'LOCAL_OBSERVATIONS_ONLY',
       sellObservation: observedSells.length ? 'LOCAL_SELL_SUMMARY_OBSERVED' : timeConflicts.length ? 'CHAIN_ORDER_TIME_CONFLICT' : timeUnknowns.length ? 'SELL_TIME_UNKNOWN' : 'NOT_OBSERVED_IN_CAPTURED_WINDOW',
       observedSellsTruncated,
