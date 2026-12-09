@@ -13,9 +13,10 @@ process.env.BLIX_MARKET_FEEDS='0';
 const { db } = await import('../server/db.js');
 const wallets=await import('../server/wallets.js');
 const wtrack=await import('../server/wtrack.js');
-const { decodeEvidence, recipientOutcomes, recipientCandidates, transactionEvidence, walletProcessing, recordBlockTransactionOrder, crossMintCandidates } = await import('../server/economic-events.mjs');
+const { initEvidence, decodeEvidence, recipientOutcomes, recipientCandidates, transactionEvidence, walletProcessing, recordBlockTransactionOrder, crossMintCandidates } = await import('../server/economic-events.mjs');
 const { checkpointWalletPage, pendingWalletSignatures } =
   await import('../server/wallet-signature-coverage.mjs');
+initEvidence(db);
 
 const A='4p7SeR6361WJ4T4icgsYTnzAUzfA5NwM4CwYD9kMBjuK';
 const B='BTmCme13XXrD3VLxXFChL9VnmicJ5PjkVUpAsjrooEYh';
@@ -92,8 +93,8 @@ test('recipient candidate ordering prefers canonical slot over estimated block t
 });
 
 test('later slot with earlier estimated blockTime is surfaced as a time conflict, not silently dropped',async()=>{
-  const sender='TIME_CONFLICT_SENDER';
-  const receiver='TIME_CONFLICT_RECEIVER';
+  const sender=C;
+  const receiver=B;
   wallets.addWallet(sender,'','you');
   wallets.addWallet(receiver,'','you');
   const transfer={
