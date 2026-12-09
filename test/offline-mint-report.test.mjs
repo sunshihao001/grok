@@ -43,6 +43,20 @@ test('an existing local transaction archive yields a sender-to-recipient Mint re
         innerInstructions:[], logMessages:[] }
     };
     persistEvidence(db,'archive-only-transfer',original);
+    persistEvidence(db,'recipient-later-sale',{
+      slot:231, blockTime:1700000080,
+      transaction:{signatures:['recipient-later-sale'],message:{
+        accountKeys:[B,'POOL','ATA_B','ATA_POOL',TOKEN],
+        instructions:[{programId:TOKEN,parsed:{type:'transferChecked',info:{
+          source:'ATA_B',destination:'ATA_POOL',mint:M,
+          tokenAmount:{amount:'400000000',decimals:6}
+        }}}]
+      }},
+      meta:{err:null,fee:5000,preBalances:[1e9,1e9,0,0,0],postBalances:[1.5e9-5000,0.5e9,0,0,0],
+        preTokenBalances:[bal(2,B,400000000),bal(3,'POOL',0)],
+        postTokenBalances:[bal(2,B,0),bal(3,'POOL',400000000)],
+        innerInstructions:[],logMessages:[]}
+    });
     db.prepare('INSERT INTO wallet_trades(sig,wallet,mint,side,sol,t) VALUES(?,?,?,?,?,?)')
       .run('recipient-later-sale',B,M,'sell',1,1700000080000);
     db.close();
