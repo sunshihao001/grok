@@ -891,3 +891,28 @@ CI：R-66 的 tests run 47509615268 = FAIL；audit 47509615208 = PASS；web buil
 - AI interpretation：UNVERIFIED_MODEL_INTERPRETATION。
 
 **下一项最高价值工作**：先核验 99ff82b0 的最新 Node24/evidence/security CI。若 same-slot full-chain 反例消失，再逐项修正剩余测试 fixture/contract，不降低证据门槛。CI 稳定后再回到真实 archived mainnet Mint/transaction replay；没有真实归档就继续保持 UNKNOWN，不用 synthetic 测试替代主网事实。
+
+
+## 2026-12-09｜R-70：把最新 CI 的“旧 fixture 与当前证据契约不一致”落实为最小离线修正
+
+**本轮选择原因**：最新真实 GitHub Actions run 48041766376（HEAD 39b3c689）已经没有 R-67/R-68 的源码解析阻断，但 Node24 仍失败。回读失败日志后，剩余失败中有一组共同的上游原因：离线测试用例仍把“wallet_trades 摘要行”当成后续卖出事实，而当前经济证据契约要求后续卖出必须有对应的 `econ_transactions` + decoded Token transfer；另有测试直接写 `econ_transactions`/`econ_instructions` 却没有初始化现有 evidence schema。
+
+**原始 CI 依据**：run 48041766376 的 `npm test`/`test:evidence` 失败包括：`PR24 AI workflow calls PR23 offline evidence for one Mint`、`intelligence-inspect-sqlite-http` / `offline-mint-report` 期待 `LOCAL_SELL_SUMMARY_OBSERVED` 但实际为 `NOT_OBSERVED_IN_CAPTURED_WINDOW`；`wallet-evidence-chain` 报 `fresh evidence schema must include status`、`no such table: econ_transactions`、无效 Solana wallet address，以及同-slot cross-Mint 旧反例。security、web build、audit 均通过。
+
+**本轮最小修正**：
+1. `test/ai-economic-workflow.test.mjs` 与 `test/offline-mint-report.test.mjs`：为 synthetic later-sell 同时写入现有 `persistEvidence()` 的完整 RPC capture，再写 `wallet_trades` 摘要；不再用 summary-only 行伪造“observed sell”。
+2. `test/wallet-evidence-chain.test.mjs`：在测试开始显式调用现有 `initEvidence(db)`，使直接 schema/index assertions 与现有生产初始化契约一致；并将时间冲突 fixture 的占位字符串地址替换为已有合法 Solana base58 地址常量，不放宽生产地址校验。
+3. 没有修改生产经济语义、AI tool authorization、UNKNOWN 门槛、cross-Mint ordering 或原 Blix 功能。
+
+**提交**：0498fb3（AI economic fixture）、1fa6ce9（offline Mint fixture）、f2f4c7f（wallet evidence fixture）。
+
+**证据等级**：
+- 失败：REAL_GITHUB_CI / reproducible（48041766376）。
+- 本轮修正：TEST_FIXTURE_CONTRACT_CORRECTION / COMMITTED。
+- 新 HEAD CI：PENDING；尚未取得新 run，不能写 PASS。
+- 真实主网：UNKNOWN。
+- 模型解释：未运行，仍 `UNVERIFIED_MODEL_INTERPRETATION`。
+
+**错误与反例**：本轮没有把 `NOT_OBSERVED_IN_CAPTURED_WINDOW` 改成 positive observation，也没有放宽 same-slot/no-index 规则；如果新的 CI 仍失败，继续按责任层处理，而不是修改 UNKNOWN 语义。
+
+**下一件最高价值工作 / 可证伪条件**：取得最新 HEAD 的 Node24/evidence/security CI。若 summary-only sell 失败消失，说明这是测试契约漂移；若仍失败，则继续定位生产 reader。随后重点处理同-slot cross-Mint 的真实生产/fixture反例，直到当前离线链条稳定，再进入许可的真实 archived Mint/transaction replay。
