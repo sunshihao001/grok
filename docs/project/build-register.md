@@ -916,3 +916,19 @@ CI：R-66 的 tests run 47509615268 = FAIL；audit 47509615208 = PASS；web buil
 **错误与反例**：本轮没有把 `NOT_OBSERVED_IN_CAPTURED_WINDOW` 改成 positive observation，也没有放宽 same-slot/no-index 规则；如果新的 CI 仍失败，继续按责任层处理，而不是修改 UNKNOWN 语义。
 
 **下一件最高价值工作 / 可证伪条件**：取得最新 HEAD 的 Node24/evidence/security CI。若 summary-only sell 失败消失，说明这是测试契约漂移；若仍失败，则继续定位生产 reader。随后重点处理同-slot cross-Mint 的真实生产/fixture反例，直到当前离线链条稳定，再进入许可的真实 archived Mint/transaction replay。
+
+## 2026-12-10｜R-71：wallet-evidence-chain 的 slot/time-conflict 回归被共享 fixture 污染，先修测试隔离，不放宽生产证据规则
+
+本轮重新核实了 PR #23、PR #24、最新 HEAD 925a0f3 以及 GitHub Actions run 48282049976。最新 Node24 tests 为 9 failures；security、web build、audit 仍通过。失败中 later-slot/earlier-blockTime 回归实际出现 2 个冲突而测试期望 1 个，同时同一测试文件多处复用了模块级 B/C/M/N 经济 fixture。该模式足以证明测试隔离本身是当前评测可靠性的缺口，不能直接把数量异常解释为生产算法错误。
+
+原始 CI 证据：48282049976 的 test job 日志显示该回归失败；同 run 的 audit 48282049785 成功。官方 Solana getTransaction 同时提供 slot 与 estimated blockTime；slot 是交易所在 slot，blockTime 是估计生产时间，因此本轮没有降低 slot-first / same-slot block transaction index 的生产证据门槛。citeturn236113search3turn236113search7
+
+原位修正：test/wallet-evidence-chain.test.mjs 的 time-conflict regression 改用独立合法 base58 sender/receiver/Mint，避免共享模块级经济数据让一个 contradictory-time case 受到其他测试污染。未修改 server/economic-events.mjs，未放宽 CHAIN_ORDER_TIME_CONFLICT、same-slot block_tx_index 或 UNKNOWN 规则。
+
+提交：67606386f550356f5f22e805fc076514a1668a34。
+
+证据等级：生产源码规则 CODE_OBSERVED；本轮测试隔离修正 COMMITTED；修正后的 GitHub CI PENDING/UNKNOWN；真实主网 replay UNKNOWN；模型解释不涉及本轮；原 Blix 服务器未启动。
+
+同时发现的其余 CI 失败仍未凑数修复：AI workflow 的 MODEL_INTERPRET_FAILED、cross-Mint candidate 缺失、HTTP/local Mint report evidence contract、original preservation manifest、holder seed regression、post-capture inventory expectation 均需要分别归因。尤其 server/holders.js 已被 R-62 有意修改以记录 getTokenSupply 的 SOLANA_RPC_REPORTED provenance；因此 preservation byte-hash 失败不能简单覆盖成“原功能回归”，应在下一轮先核对 baseline manifest 与已批准 modified-original-module 列表是否自洽。
+
+下一件最高价值工作：先验证 67606386 新 CI；若 time-conflict 失败消失，再集中处理 cross-Mint candidate + recipient follow-up 的真实生产链路，而不是继续扩大 synthetic 规则。真实链上 sell → SOL transfer → next Mint buy 仍未证明。
