@@ -93,8 +93,12 @@ test('recipient candidate ordering prefers canonical slot over estimated block t
 });
 
 test('later slot with earlier estimated blockTime is surfaced as a time conflict, not silently dropped',async()=>{
-  const sender=C;
-  const receiver=B;
+  // Isolate this regression from the shared module-level economic fixtures. The test
+  // intentionally probes a contradictory time pair; unrelated prior tests must not
+  // contribute additional recipient transfers or make the expected conflict count non-deterministic.
+  const sender='HRLKo2HBjLCMY1LxMSgVP4pjbgXoJTLNBNa385GsYuHh';
+  const receiver='7dvAtfLg6ZdxBxjk9b3By6pcyzeLdqK2f1BzYWbyffBY';
+  const conflictMint='G1fjQxnvVVhTTcPqkzMP8sYzQ5zJn5h4oCeRp5FhNEHP';
   wallets.addWallet(sender,'','you');
   wallets.addWallet(receiver,'','you');
   const transfer={
