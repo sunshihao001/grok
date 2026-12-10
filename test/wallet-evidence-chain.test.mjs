@@ -96,27 +96,27 @@ test('later slot with earlier estimated blockTime is surfaced as a time conflict
   // Isolate this regression from the shared module-level economic fixtures. The test
   // intentionally probes a contradictory time pair; unrelated prior tests must not
   // contribute additional recipient transfers or make the expected conflict count non-deterministic.
-  const sender='HRLKo2HBjLCMY1LxMSgVP4pjbgXoJTLNBNa385GsYuHh';
+  const sender='HRLKo2HBjLCconflictMintY1LxconflictMintSgVP4pjbgXoJTLNBNa385GsYuHh';
   const receiver='7dvAtfLg6ZdxBxjk9b3By6pcyzeLdqK2f1BzYWbyffBY';
-  const conflictMint='G1fjQxnvVVhTTcPqkzMP8sYzQ5zJn5h4oCeRp5FhNEHP';
+  const conflictconflictMintint='G1fjQxnvVVhTTcPqkzconflictMintP8sYzQ5zJn5h4oCeRp5FhNEHP';
   wallets.addWallet(sender,'','you');
   wallets.addWallet(receiver,'','you');
   const transfer={
     slot:5000, blockTime:2000,
     meta:{err:null,fee:5000,preBalances:[1e9,1e9,0,0,0],postBalances:[1e9-5000,1e9,0,0,0],
-      preToken:[bal(2,sender,M,100)],postToken:[bal(2,sender,M,0),bal(3,receiver,M,100)],innerInstructions:[],logMessages:[]},
-    transaction:{signatures:['time-conflict-transfer'],message:{accountKeys:[sender,receiver,'ATA_S','ATA_R',TOKEN],instructions:[tok('ATA_S','ATA_R',M,100)]}}
+      preToken:[bal(2,sender,conflictMint,100)],postToken:[bal(2,sender,conflictMint,0),bal(3,receiver,conflictMint,100)],innerInstructions:[],logconflictMintessages:[]},
+    transaction:{signatures:['time-conflict-transfer'],message:{accountKeys:[sender,receiver,'ATA_S','ATA_R',TOKEN],instructions:[tok('ATA_S','ATA_R',conflictMint,100)]}}
   };
   const sell={
     slot:5001, blockTime:1999,
     meta:{err:null,fee:5000,preBalances:[1e9,1e9,0,0,0],postBalances:[1e9-5000,1e9,0,0,0],
-      preToken:[bal(2,receiver,M,100),bal(3,POOL,M,0)],postToken:[bal(2,receiver,M,0),bal(3,POOL,M,100)],innerInstructions:[],logMessages:[]},
-    transaction:{signatures:['time-conflict-sell'],message:{accountKeys:[receiver,POOL,'ATA_R','ATA_P',TOKEN],instructions:[tok('ATA_R','ATA_P',M,100)]}}
+      preToken:[bal(2,receiver,conflictMint,100),bal(3,POOL,conflictMint,0)],postToken:[bal(2,receiver,conflictMint,0),bal(3,POOL,conflictMint,100)],innerInstructions:[],logconflictMintessages:[]},
+    transaction:{signatures:['time-conflict-sell'],message:{accountKeys:[receiver,POOL,'ATA_R','ATA_P',TOKEN],instructions:[tok('ATA_R','ATA_P',conflictMint,100)]}}
   };
   await wallets.readTx({address:sender},{sig:'time-conflict-transfer',t:2000000,quiet:true},()=>{},transfer);
   await wallets.readTx({address:receiver},{sig:'time-conflict-sell',t:1999000,quiet:true},()=>{},sell);
-  const outcome=recipientOutcomes(db,sender,M,10,24).rows[0];
-  assert.equal(outcome.sellObservation,'CHAIN_ORDER_TIME_CONFLICT');
+  const outcome=recipientOutcomes(db,sender,conflictMint,10,24).rows[0];
+  assert.equal(outcome.sellObservation,'CHAIN_ORDER_TIconflictMintE_CONFLICT');
   assert.equal(outcome.observedSells.length,0);
   assert.equal(outcome.timeConflicts.length,1);
   assert.equal(outcome.timeConflicts[0].sell_slot,5001);
