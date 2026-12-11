@@ -932,3 +932,20 @@ CI：R-66 的 tests run 47509615268 = FAIL；audit 47509615208 = PASS；web buil
 同时发现的其余 CI 失败仍未凑数修复：AI workflow 的 MODEL_INTERPRET_FAILED、cross-Mint candidate 缺失、HTTP/local Mint report evidence contract、original preservation manifest、holder seed regression、post-capture inventory expectation 均需要分别归因。尤其 server/holders.js 已被 R-62 有意修改以记录 getTokenSupply 的 SOLANA_RPC_REPORTED provenance；因此 preservation byte-hash 失败不能简单覆盖成“原功能回归”，应在下一轮先核对 baseline manifest 与已批准 modified-original-module 列表是否自洽。
 
 下一件最高价值工作：先验证 67606386 新 CI；若 time-conflict 失败消失，再集中处理 cross-Mint candidate + recipient follow-up 的真实生产链路，而不是继续扩大 synthetic 规则。真实链上 sell → SOL transfer → next Mint buy 仍未证明。
+
+
+## 2026-12-11｜R-72：cross-Mint CI 反例确认是 fixture 证据链不完整，不降低生产证据门槛
+
+本轮先核实 PR #23/#24、当前 HEAD e9728611，以及真实 GitHub Actions run 48522887246。Node24 当前为 92/99 pass、7 fail；security、web build、audit 均通过。围绕当前最高业务价值阻断 cross-Mint chain 逐层回读 server/economic-events.mjs 与 test/economic-events.test.mjs，确认生产 crossMintCandidates() 的 JOIN 合约要求：卖出 wallet_trade、资金转移 econ_instruction/econ_transaction、跨 Mint 买入 wallet_trade 之外，卖出与买入签名本身也必须存在 RPC capture；否则生产查询应返回 0，而不能把 wallet_trades 摘要行冒充已捕获链上事实。
+
+原始 CI 反例：test/economic-events.test.mjs 的 “cross Mint chain B sell M -> B sends SOL to C -> C buys N” 只存了 B_to_C 的 RPC transaction，却只插入 B_sells/C_buys 两条 wallet_trades summary；生产 SQL 明确 JOIN econ_transactions ta/tb，因此实际 0 rows 是当前 evidence contract 的正确结果，不是可以通过放宽 JOIN 来修复的生产 bug。recipient follow-up 测试也存在同类问题：B-sell/C-buy summary 没有对应 captured RPC transaction，所以它不能证明 observed sell / cross-Mint。
+
+本轮最小可逆修正：只更新 cross-Mint 专项测试 fixture，为 B_sells、B_to_C、C_buys 都写入现有 persistEvidence() 的 RPC capture，并按 slot 19→20→21 建立 sell→funding→buy 的明确顺序；wallet_trades 仍保留作为业务摘要输入。没有修改生产 SQL、没有放宽 UNKNOWN、没有把 wallet_trades 当成链上事实。
+
+提交：aab07dfe12fa72a9c41e6051d90549c4c929b19e
+
+证据等级：生产 crossMintCandidates() = CODE_OBSERVED；原失败 = REAL_GITHUB_CI / reproducible；R-72 fixture correction = COMMITTED；新 HEAD CI = PENDING/UNKNOWN；真实主网 cross-Mint = UNKNOWN；SOL provenance = UNKNOWN；common control = UNKNOWN；inventory provenance = UNKNOWN；PnL = UNKNOWN。
+
+错误与反例：本轮没有修 AI MODEL_INTERPRET_FAILED、offline Mint report、time-conflict、post-capture inventory 等其他失败；它们属于不同责任层。尤其不能把“wallet_trades 有 sell/buy”升级为 RPC observed sell/buy，也不能因为 cross-Mint 候选为 0 就删除 captured-evidence JOIN 条件。
+
+下一件最高价值工作：先验证 aab07dfe 的最新 Node24/evidence/security CI。若 cross-Mint fixture 恢复为 1 candidate，下一步处理 recipient follow-up 的同一 evidence-complete fixture，再回到真实 archived/mainnet transaction replay；若 fixture 修复后生产仍为 0，才进入 crossMintCandidates() SQL 本身的生产缺口定位。
