@@ -949,3 +949,18 @@ CI：R-66 的 tests run 47509615268 = FAIL；audit 47509615208 = PASS；web buil
 错误与反例：本轮没有修 AI MODEL_INTERPRET_FAILED、offline Mint report、time-conflict、post-capture inventory 等其他失败；它们属于不同责任层。尤其不能把“wallet_trades 有 sell/buy”升级为 RPC observed sell/buy，也不能因为 cross-Mint 候选为 0 就删除 captured-evidence JOIN 条件。
 
 下一件最高价值工作：先验证 aab07dfe 的最新 Node24/evidence/security CI。若 cross-Mint fixture 恢复为 1 candidate，下一步处理 recipient follow-up 的同一 evidence-complete fixture，再回到真实 archived/mainnet transaction replay；若 fixture 修复后生产仍为 0，才进入 crossMintCandidates() SQL 本身的生产缺口定位。
+
+
+## 2026-12-12｜R-73：original preservation gate 与实际批准修改模块清单失配
+
+本轮选择的高价值缺口是“评测是否真的在检查正确的对象”。当前 CI 的 original-blix-preservation.test.mjs 将 28 个核心模块做 byte-identical 保护，同时允许 reviewed_modified_original_modules 作为有意修改清单；但实际 baseline 的 reviewed_modified_original_modules 没有包含 server/holders.js，而当前分支自 R-62 起已明确有意修改该原始模块以记录 getTokenSupply 的 chain-reported supply provenance，并加入 bounded RPC reseeding。于是 preservation 失败不能被解释为“原 Blix 功能被破坏”，但也不能直接忽略：它证明批准修改清单没有与真实代码变更保持一致。
+
+原始源码/测试依据：test/original-blix-preservation.test.mjs 明确把 reviewed_modified_original_modules 作为“有意修改并有理由”的路径集合；test/fixtures/blix-import-baseline.json 当前包含 server/server.js、server/wallets.js、server/wtrack.js、server/bubblemap.js、AI UI 等已审查修改，但缺少 server/holders.js。当前 server/holders.js 的实际扩展包括 getTokenSupply、SOLANA_RPC_REPORTED/supplyBasis、RPC reseeding 与状态恢复；这些是本项目已有扩展，不是本轮新建功能。
+
+已实施最小可逆修正：仅在 test/fixtures/blix-import-baseline.json 的 reviewed_modified_original_modules 中登记 server/holders.js，并明确其扩展理由；没有修改 holders.js 生产代码，没有删除 holder 功能，也没有把它加入 28 个 byte-identical 核心集合。提交 8f63cbe785d536c7d04d105506a7d708df8522e4。
+
+证据等级：preservation failure = REAL_GITHUB_CI / reproducible；holders.js extension = CODE_OBSERVED / existing committed change；R-73 baseline correction = COMMITTED；新 CI = PENDING/UNKNOWN；真实主网 holders replay = UNKNOWN；inventory/PnL = UNKNOWN。
+
+错误与反例：不能把 preservation manifest 失配简单 suppress，也不能为绿 CI 回退 R-62 holders supply provenance。正确边界是：未批准的原模块改动应失败；已批准且有回归依据的原模块扩展应进入 reviewed_modified_original_modules；真正未改的 28 个核心模块继续 byte-identical。
+
+下一阻断 / 可证伪条件：验证 8f63cbe 后的 original-preservation test 是否恢复；若恢复，再按剩余 CI 失败逐项处理 AI interpretation、recipient follow-up 与 post-capture inventory。若 preservation 仍失败，必须回读实际 diff，而不是扩大白名单。
