@@ -77,7 +77,8 @@ test('an existing local transaction archive yields a sender-to-recipient Mint re
     assert.equal(mintReport.input.wallet,undefined);
     assert.equal(mintReport.input.mint,M);
     assert.equal(mintReport.evidence.senderDiscovery.method,'BOUNDED_LOCAL_TOKEN_TRANSFER_OWNER_INDEX');
-    assert.equal(mintReport.evidence.senderDiscovery.selectedSenders,1);
+    assert.equal(mintReport.evidence.senderDiscovery.selectedSenders,2);
+    assert.ok(mintReport.evidence.senderDiscovery.locallyObservedTradeSenders >= 1);
     assert.equal(mintReport.evidence.senderDiscovery.truncated,false);
     assert.equal(mintReport.recipients[0].fromOwner,A);
     assert.equal(mintReport.recipients[0].toOwner,B);
