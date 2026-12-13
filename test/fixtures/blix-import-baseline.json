@@ -775,7 +775,6 @@
     "server/engine.js": "8cac43967bf9697202633f51162436d8d4ffc464",
     "server/pulse.js": "5484601c45582f52391cf0b5c55ef97c78087c4d",
     "server/coin.js": "4eea684a90502f7d7ce23f24228c7b3d8be49e60",
-    "server/holders.js": "5050a075144993828209340d6013213364bf1849",
     "server/journal.js": "7afb9c6126efff8ae251e3bff251279ce9227792",
     "server/walletpage.js": "4331fe23fff3f8feb8059645fc631a880e6d4941",
     "server/brain.js": "bfe66cea477e10c38ffc4c86545e39ba01ce72f0",
@@ -799,7 +798,8 @@
     "public/index.html": "fffdc8c7acbaab98ff9b89fe0e2ee97ec799403f",
     "public/mcp-tools.js": "27bbd7497bd097e27ccd4447ff96dccd516cbcc9",
     "server/solana.js": "fd1a0ec35b2d831337bc3ad47153297b3455f988",
-    "web/src/pages/coin/Chart.tsx": "5ac5d8ffedce24d57ae58fe528c4b331435ab0e4"
+    "web/src/pages/coin/Chart.tsx": "5ac5d8ffedce24d57ae58fe528c4b331435ab0e4",
+    "server/fee-ledger.js": "86850f29e3354bed8315a13bb07f3217b741aaaa"
   },
   "reviewed_modified_original_modules": {
     "server/server.js": "Add owner-only evidence read routes; must retain legacy routing and full server source.",
