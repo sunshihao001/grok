@@ -77,7 +77,8 @@ test('PR24 AI workflow calls PR23 offline evidence for one Mint; full SQLite rem
         return {calls:[{capability:'mint-economic-evidence',input:{mint:M}}]};
       }
       seen.push(...evidence.map(x=>x.capability));
-      assert.equal(evidence[1].result.facts.recipients[0].toOwner,B);
+      const recipient = evidence[1].result.facts.recipients.find(x => x.toOwner === B);
+      assert.ok(recipient, 'Mint-first evidence should retain the A→B recipient candidate regardless of sender ordering');
       return {summary:'Local transfer A to B and later sell summary; common control unknown',
         hypotheses:['B may have sold after receiving tokens'],
         alternativeExplanations:['B may have sold previously held inventory'],
