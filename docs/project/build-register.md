@@ -964,3 +964,35 @@ CI：R-66 的 tests run 47509615268 = FAIL；audit 47509615208 = PASS；web buil
 错误与反例：不能把 preservation manifest 失配简单 suppress，也不能为绿 CI 回退 R-62 holders supply provenance。正确边界是：未批准的原模块改动应失败；已批准且有回归依据的原模块扩展应进入 reviewed_modified_original_modules；真正未改的 28 个核心模块继续 byte-identical。
 
 下一阻断 / 可证伪条件：验证 8f63cbe 后的 original-preservation test 是否恢复；若恢复，再按剩余 CI 失败逐项处理 AI interpretation、recipient follow-up 与 post-capture inventory。若 preservation 仍失败，必须回读实际 diff，而不是扩大白名单。
+
+
+## 2026-12-13｜R-74：评测反证确认 Mint-first sender discovery 是“有界 owner 候选集”，不是单一原始发送者；同时修正 preservation manifest 与旧 fixture 假设
+
+本轮先核实 PR #23/PR #24、R-73 后真实 CI 48965896750，以及当前 economic-events / offline Mint / AI workflow 源码。最新 Node24 为 606/614 pass、8 fail；security PASS、web build PASS、audit PASS。失败中有四类可由源码直接解释的评测契约问题：
+
+1. Mint-first sender discovery 的顺序与数量假设已过时。scripts/inspect-economic-mint.mjs 明确按 captured RPC TOKEN_TRANSFER 的 from_owner 建立 bounded sender candidates，优先 locallyObservedTrades，再按 capturedSignatures；最多取 10 个，且明确标记为可能 pool/router/service 的 UNCLASSIFIED_OWNER_CANDIDATES。当前 fixture 同时包含 A→B 和 B→POOL，因此 selectedSenders=2 是当前产品合同下的正确结果，不是生产回归。测试原来强制 =1，且 AI interpret 又假设 recipients[0] 必然是 A→B；本轮改为验证候选集包含 B 的本地交易相关候选，并让 AI 测试按 toOwner=B 寻找目标候选，而不是依赖数组顺序。
+
+2. cross-Mint/recipient follow-up 测试再次确认必须有完整 captured RPC evidence。test/economic-events.test.mjs 原来只为 B→C funding 写 RPC capture，却用 wallet_trades summary 冒充 B sell/C buy；生产 JOIN 正确要求 sell/funding/buy signatures 都有 RPC_OBSERVED capture。本轮补齐 B-sell 与 C-buy 的现有 persistEvidence() fixture，不改生产 SQL 或 UNKNOWN 门槛。
+
+3. original preservation manifest 存在真实重叠错误。server/holders.js 同时出现在 protected_unchanged_core_blob_shas 和 reviewed_modified_original_modules；后者已正确登记 R-62 的 supply provenance 扩展，因此前者会无条件失败。本轮移除 holders.js 的 byte-identical 保护，并用 e2c69d42 原始快照逐字节核对仍未修改的 server/fee-ledger.js 补回 28 个保护项；没有放宽“未审查原模块不得修改”的 gate。
+
+4. time-conflict fixture 的地址仍有损坏。R-71 声称已隔离但当前 HEAD 仍使用非 Solana 地址字符串，导致 wallets.addWallet() 在真正测试逻辑之前就 400。本轮改用已有合法 A/B/M 常量；没有放宽地址验证。
+
+原始源码依据：scripts/inspect-economic-mint.mjs 的 sender discovery 直接从 captured TOKEN_TRANSFER.from_owner 分组并以 locallyObservedTrades 优先；server/economic-events.mjs 的 crossMintCandidates() 要求 sell/funding/buy 都能 JOIN 到 RPC_OBSERVED transactions；test/original-blix-preservation.test.mjs 无条件遍历 protected_unchanged_core_blob_shas，而 baseline 同时把 holders.js 放在 reviewed_modified_original_modules；Solana 官方 getBlock 提供一个 slot 的 transaction array 与 transaction order，getTransaction 当前文档也包含 slot、blockTime，并在较新的节点返回 transactionIndex；blockTime 是 estimated time，不应替代 canonical block order。
+
+本轮提交：a9fdcf0（preservation manifest）、5608835（cross-Mint evidence-complete fixture）、9dda5e4（Mint-first sender-count contract）、6ff8bc0（time-conflict valid addresses）、948c8e8（AI recipient assertion no longer depends on candidate order）。
+
+证据等级：
+- Mint-first sender candidate contract = CODE_OBSERVED / OFFLINE TEST CONTRACT CORRECTED；
+- cross-Mint fixture correction = COMMITTED；
+- preservation gate correction = COMMITTED；
+- time-conflict fixture correction = COMMITTED；
+- latest pre-R74 CI = REAL_GITHUB_CI / 606 pass, 8 fail；
+- R-74 新 HEAD CI = PENDING/UNKNOWN；
+- real mainnet Mint-first history = UNKNOWN；
+- wallet controller identity = UNKNOWN；
+- transferred-inventory provenance = UNKNOWN except bounded compatibility/ambiguity labels; no cost basis or PnL inferred；
+- SOL capital provenance/common control = UNKNOWN；
+- AI interpretation = model-only/unverified。
+
+下一阻断：先核验 R-74 最新 HEAD 的 Node24/evidence/security CI。如果这些 fixture/manifest 问题消失，再单独处理剩余生产/contract failure。尤其 inventory attribution 现有代码已经明确把 AMOUNT_COMPATIBLE_BUT_PROVENANCE_UNPROVEN、PRIOR_CAPTURED_INBOUND_ACTIVITY_EXISTS、CANNOT_BE_FULLY_SOURCED_FROM_THIS_SINGLE_TRANSFER、INTRA_TRANSACTION_NET_DELTA_AMBIGUOUS 和 Token-2022 fee 情况区分开；下一轮应优先用一个真实 archived transaction set 验证这些分类，而不是继续用数组顺序或 summary rows 推断库存来源。
