@@ -207,7 +207,7 @@ test('full read-only economic chain survives a post-capture failure and keeps ca
   assert.equal(result.rows[0].sellObservation,'LOCAL_SELL_SUMMARY_OBSERVED');
   assert.equal(result.rows[0].observedSells[0].sig,'B-sells-M');
   assert.equal(result.rows[0].observedSells[0].sellDeltaRaw,'-400000000');
-  assert.deepEqual(result.rows[0].inventoryProvenance,['AMOUNT_COMPATIBLE_BUT_PROVENANCE_UNPROVEN']);
+  assert.deepEqual(result.rows[0].inventoryProvenance,['PRIOR_CAPTURED_INBOUND_ACTIVITY_EXISTS']);
   assert.equal(result.rows[0].crossMintCandidates[0].buy_sig,'C-buys-N');
   assert.match(result.interpretation,/NOT transferred-inventory provenance or common control/);
 
