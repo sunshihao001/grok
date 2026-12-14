@@ -996,3 +996,31 @@ CI：R-66 的 tests run 47509615268 = FAIL；audit 47509615208 = PASS；web buil
 - AI interpretation = model-only/unverified。
 
 下一阻断：先核验 R-74 最新 HEAD 的 Node24/evidence/security CI。如果这些 fixture/manifest 问题消失，再单独处理剩余生产/contract failure。尤其 inventory attribution 现有代码已经明确把 AMOUNT_COMPATIBLE_BUT_PROVENANCE_UNPROVEN、PRIOR_CAPTURED_INBOUND_ACTIVITY_EXISTS、CANNOT_BE_FULLY_SOURCED_FROM_THIS_SINGLE_TRANSFER、INTRA_TRANSACTION_NET_DELTA_AMBIGUOUS 和 Token-2022 fee 情况区分开；下一轮应优先用一个真实 archived transaction set 验证这些分类，而不是继续用数组顺序或 summary rows 推断库存来源。
+
+## 2026-12-14｜R-75：把两条 CI 失败还原为测试时间线/库存证据契约，而不是放宽生产经济规则
+
+本轮先核实 PR #23 当前仍为 Draft/Open/未合并，HEAD 仍以 integration/blix-evidence-readonly-20261108 为集成候选；PR #24 仍独立 Draft，且其已选 AI workflow 已经进入 PR #23，不重复建设。当前 build-register 的 R-63..R-74 与源码一致性继续以当前分支为准。
+
+本轮重新读取 R-73/R-74 之前的真实 GitHub Actions 48965896750 日志，而不是把旧 CI 结果当作新 HEAD 结果。日志实际 checkout 到 36f798cc，说明该 run 不能证明 R-74 提交已通过；其失败包括：recipient follow-up 的 sell signature 为空、wallet-evidence-chain 的 inventory expectation 与当前代码不一致、AI economic workflow 的 model interpretation failure，以及 holder seed 的旧 fixture 问题。
+
+第一项真实反例：recipient follow-up 测试时间线倒置。test/economic-events.test.mjs 的 A→B transfer 默认 slot=20，但 follow-up B-sell 原来写成 slot=19；生产 recipientOutcomes() 正确要求 sell.slot > transfer.slot（同 slot 时还必须有 block_tx_index 且严格更晚），因此 observedSells 为空是正确的。原测试却期待 B-sell 已被观察。本轮只把 fixture 改成 slot 21 → B→C SOL slot 22 → C-buy slot 23，保持生产 slot-first 规则不变。提交 bea0f66a6121ae85b202a415c55eba8e72dc8ab5。
+
+第二项真实反例：inventory provenance 测试期待值落后于当前实现。full read-only chain fixture 先记录 A→B 400M 的 captured inbound，再让 B 卖出 400M。当前 recipientOutcomes() 会检查 transfer 之前是否已有 captured inbound；该 fixture 本身就是这种情况，因此结果正确升级为 PRIOR_CAPTURED_INBOUND_ACTIVITY_EXISTS，而不是 AMOUNT_COMPATIBLE_BUT_PROVENANCE_UNPROVEN。两者都不证明“卖的是 A 转入的那批”，前者只提供更强的上下文反证：B 的历史 captured inbound 已存在，不能把当前卖出唯一归因于本次转入。本轮只更新测试期望，未修改生产库存逻辑。提交 43b81fffef3c32601471118ab4d2d56768222538。
+
+跨项目反证：GitHub 上成熟的交易/账本实现通常把 transfer、position lots、ledger/evidence 作为不同责任层，并在缺少 basis 时 fail-closed，而不是把 transfer 数量直接当作 cost basis。参考 tradgents Solana backend data model。urltradgents Solana backend data modelhttps://github.com/argenestel/tradgents/blob/b2c526e6a4e0ec89cc7bb1b9ca72ca39af5bae8c/solana/docs/BACKEND.md 这与当前 Blix 的 PROVENANCE_UNKNOWN / PRIOR_CAPTURED_INBOUND_ACTIVITY_EXISTS / INTRA_TRANSACTION_NET_DELTA_AMBIGUOUS 方向一致；本轮没有因此新建 FIFO/PnL 引擎。
+
+当前证据等级：
+- PR #23 源码：CODE_OBSERVED / 当前未合并 Draft。
+- R-75 两项测试修正：COMMITTED。
+- 48965896750：REAL_GITHUB_CI，但它 checkout 36f798cc，不能作为 R-74/R-75 HEAD 的通过证据。
+- R-75 后新 HEAD CI：PENDING/UNKNOWN；尚未取得 workflow run。
+- Mint-first sender candidates：CODE_OBSERVED + offline contract tests；不等于 controller identity。
+- recipient later sell：captured RPC + wallet summary 下仍为 candidate/observation，不等于 transferred-inventory provenance。
+- inventory/PnL：UNKNOWN；cost basis、realized/unrealized PnL 均未推导。
+- cross-Mint：candidate-only；SOL provenance/common control UNKNOWN。
+- 真实 archived/mainnet replay：UNKNOWN；未启动原 Blix server、未使用 live RPC、未交易/签名/广播。
+- AI interpretation：UNVERIFIED_MODEL_INTERPRETATION。
+
+错误与反例：不把 slot=19 的“卖出”因为测试名称写着 later sell 就升级为 later sell；不把 B 的 400M 卖出因为数量刚好相等就升级为 transferred-inventory provenance；不把旧 CI 的 606/614 等统计复制到 R-75 新 HEAD。
+
+下一项最高价值工作：核验 43b81fff 后的 Node24/evidence/security/web/audit CI。如果这两项失败消失，再单独处理 AI economic workflow 的 follow-up reader failure 与 holder seed fixture；若 AI workflow 仍失败，则直接提取 follow-up tool error，而不是修改模型状态语义。CI 稳定后，最高价值转向一个许可的 archived mainnet transaction set：A→B transfer、B 的 prior inventory、B later sell、B→C SOL、C→Mint N，验证现有 UNKNOWN/PROVENANCE_UNPROVEN 分类是否与真实 RPC/CPI/Token Account 数据一致。
