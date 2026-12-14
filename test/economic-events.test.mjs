@@ -94,9 +94,9 @@ test('contradictory owners persist a conflict marker and never become recipients
 });
 test('recipient followup finds already observed sell and later cross Mint candidate only',()=>{
  const d=setup();store(d,'A-to-B',mixed());
- store(d,'B-to-C',tx({at:1200,instructions:[solTransfer(B,C,900_000_000)],accounts:[B,C,SYSTEM]}));
- store(d,'B-sell',tx({at:1100,slot:19,accounts:[B,'POOL',TOKEN,SYSTEM]}));
- store(d,'C-buy',tx({at:1300,slot:21,accounts:[C,'POOL_N',TOKEN,SYSTEM]}));
+ store(d,'B-sell',tx({at:1100,slot:21,accounts:[B,'POOL',TOKEN,SYSTEM]}));
+ store(d,'B-to-C',tx({at:1200,slot:22,instructions:[solTransfer(B,C,900_000_000)],accounts:[B,C,SYSTEM]}));
+ store(d,'C-buy',tx({at:1300,slot:23,accounts:[C,'POOL_N',TOKEN,SYSTEM]}));
  d.prepare('INSERT INTO wallet_trades VALUES(?,?,?,?,?,?)').run('B-sell',B,M,'sell',1100_000,1);
  d.prepare('INSERT INTO wallet_trades VALUES(?,?,?,?,?,?)').run('C-buy',C,N,'buy',1300_000,1);
  const r=recipientOutcomes(d,A,M,20,24);
