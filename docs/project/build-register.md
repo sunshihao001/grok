@@ -1024,3 +1024,19 @@ CI：R-66 的 tests run 47509615268 = FAIL；audit 47509615208 = PASS；web buil
 错误与反例：不把 slot=19 的“卖出”因为测试名称写着 later sell 就升级为 later sell；不把 B 的 400M 卖出因为数量刚好相等就升级为 transferred-inventory provenance；不把旧 CI 的 606/614 等统计复制到 R-75 新 HEAD。
 
 下一项最高价值工作：核验 43b81fff 后的 Node24/evidence/security/web/audit CI。如果这两项失败消失，再单独处理 AI economic workflow 的 follow-up reader failure 与 holder seed fixture；若 AI workflow 仍失败，则直接提取 follow-up tool error，而不是修改模型状态语义。CI 稳定后，最高价值转向一个许可的 archived mainnet transaction set：A→B transfer、B 的 prior inventory、B later sell、B→C SOL、C→Mint N，验证现有 UNKNOWN/PROVENANCE_UNPROVEN 分类是否与真实 RPC/CPI/Token Account 数据一致。
+
+## 2026-12-15｜R-76：inventory prior-inbound 判断错误地以 blockTime 代替 canonical chain order
+
+本轮先核实 PR #23 当前 HEAD 5e4c9b8、PR #24 仍为独立 Draft，以及当前建设台账。最新分支自 2026-12-14 R-75 后没有新 CI 结果，因此不把旧 run 当作当前 HEAD 通过证据。本轮选择的高价值缺口是库存归因中的一个真实顺序错误：server/economic-events.mjs::recipientOutcomes() 在判断“接收钱包此前是否已有同 Mint captured inbound”时，原实现只查询 block_time < transferAt。但 Solana 的 blockTime 是 estimated production time，而 canonical ordering 应优先使用 slot，并在同 slot 且有数据时使用 transactionIndex/block_tx_index。官方 getTransaction 文档同时定义 slot、estimated blockTime、pre/postTokenBalances、innerInstructions 与 transactionIndex；Token Account 的 owner/mint/amount 也分别是明确的链上字段。citeturn143775search1turn143775search0
+
+可复现反例：构造一个 recipient D 的历史 inbound，给它较晚 slot=2000，但较早 estimated blockTime；随后 C→D 的当前 transfer 使用 slot=1500、较晚 blockTime，再让 D 后续卖出。旧实现会因为 prior blockTime < transfer blockTime 错把“链上更晚”的 inbound 当成 prior inventory，从而把 AMOUNT_COMPATIBLE_BUT_PROVENANCE_UNPROVEN 升级成 PRIOR_CAPTURED_INBOUND_ACTIVITY_EXISTS。这会污染库存来源解释，进而影响 AI、跨 Mint 和 PnL 上游判断。
+
+原位最小修正：recipientOutcomes() 的 priorInbound 查询现在按 (slot, block_tx_index) 判断先后；只有 slot 更早才算 prior；同 slot 时若双方都有 block_tx_index，则要求 prior index 更早；只有同 slot 且双方都没有 index 时才退回 blockTime 作为弱时间证据。没有改变“prior inbound 只是弱上下文、不能证明 sold inventory provenance”的语义，也没有新增状态机/表/RPC。
+
+提交：497e16ad（生产排序修正）、180b8fbd（离线反例回归）。
+
+证据等级：生产缺陷 = CODE_OBSERVED / FIX_COMMITTED；反例 = OFFLINE_REGRESSION_COMMITTED；R-76 后最新 HEAD CI = UNKNOWN/PENDING；真实 archived replay = UNKNOWN；真实主网库存 provenance = UNKNOWN；cost basis/PnL = UNKNOWN；AI interpretation = UNVERIFIED_MODEL_INTERPRETATION。
+
+错误与边界：这次修正只解决“prior inbound 的链上顺序判断”错误，不把任何 inbound + later sell 升级为 transferred-inventory provenance。Solana 官方也明确一个钱包可以为同一 mint 持有多个 token accounts，因此仅靠单次 balance delta 不能证明 lot 来源。citeturn143775search0turn143775search3 仍需保持 AMOUNT_COMPATIBLE_BUT_PROVENANCE_UNPROVEN / INTRA_TRANSACTION_NET_DELTA_AMBIGUOUS / Token-2022 fee 等保守分类。
+
+下一件最高价值工作 / 可证伪条件：先取得 497e16ad→180b8fbd 最新 HEAD 的 Node24 tests、evidence/security、web、audit CI。若新增反例通过，再继续检查同一函数是否还有其他“用 blockTime 代替 canonical order”的路径；若没有，则停止 synthetic inventory 扩张，进入一个许可的 archived mainnet transaction replay，验证多 token-account、CPI、Token-2022、prior inbound 与 later sell 的真实组合。没有真实归档就保持 UNKNOWN。
