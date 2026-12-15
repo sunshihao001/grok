@@ -378,10 +378,25 @@ export function recipientOutcomes(db, sender, mint = null, limit = 20, maxHours 
             : 'AMOUNT_COMPATIBLE_BUT_PROVENANCE_UNPROVEN';
         }
       }
-      const priorInbound = db.prepare(`SELECT 1 FROM econ_instructions
-        WHERE kind='TOKEN_TRANSFER' AND owner_conflict=0 AND to_owner=? AND mint=?
-          AND sig IN (SELECT sig FROM econ_transactions WHERE status='RPC_OBSERVED' AND block_time IS NOT NULL AND block_time < ?)
-        LIMIT 1`).get(r.to_owner, r.mint, Math.floor(transferAt / 1000));
+      const priorInbound = db.prepare(`SELECT 1
+        FROM econ_instructions i
+        JOIN econ_transactions e ON e.sig=i.sig AND e.status='RPC_OBSERVED'
+        WHERE i.kind='TOKEN_TRANSFER' AND i.owner_conflict=0 AND i.to_owner=? AND i.mint=?
+          AND (
+            e.slot < ?
+            OR (
+              e.slot = ?
+              AND (
+                (e.block_tx_index IS NOT NULL AND ? IS NOT NULL AND e.block_tx_index < ?)
+                OR (e.block_tx_index IS NULL AND ? IS NULL AND e.block_time IS NOT NULL AND e.block_time < ?)
+              )
+            )
+          )
+        LIMIT 1`).get(
+          r.to_owner, r.mint, r.slot, r.slot,
+          r.block_tx_index, r.block_tx_index,
+          r.block_tx_index, Math.floor(transferAt / 1000)
+        );
       // A prior inbound is only weak contextual evidence. It must not overwrite
       // stronger transaction-local ambiguity (mixed same-Mint flow) or explicit
       // Token-2022 fee semantics, because those facts are about the current transfer.
