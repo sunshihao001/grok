@@ -211,6 +211,37 @@ test('full read-only economic chain survives a post-capture failure and keeps ca
   assert.equal(result.rows[0].crossMintCandidates[0].buy_sig,'C-buys-N');
   assert.match(result.interpretation,/NOT transferred-inventory provenance or common control/);
 
+  // Counterexample: an inbound with a misleadingly earlier blockTime but a later slot
+  // is not prior inventory. Canonical chain order must win over estimated time.
+  const D='7c3J6dGqQ2Y2QxQeXh4v2s9w2QqQk6nQYfVf3QdQm8wA';
+  const lateInbound=tx('D-late-inbound',second+490,[C,D,'ATA_C_N','ATA_D_N',TOKEN],{
+    pre:[1e9,1e9,0,0],post:[0.9e9,1.1e9,0,0],
+    preToken:[bal(2,C,N,300_000_000),bal(3,D,N,0)],
+    postToken:[bal(2,C,N,200_000_000),bal(3,D,N,100_000_000)],
+    ix:[tok('ATA_C_N','ATA_D_N',N,100_000_000)]
+  });
+  lateInbound.slot=2000;
+  const dTransfer=tx('C-sends-D-N',second+500,[C,D,'ATA_C_N','ATA_D_N',TOKEN],{
+    pre:[0.9e9,1.1e9,0,0],post:[0.8e9,1.2e9,0,0],
+    preToken:[bal(2,C,N,200_000_000),bal(3,D,N,100_000_000)],
+    postToken:[bal(2,C,N,100_000_000),bal(3,D,N,200_000_000)],
+    ix:[tok('ATA_C_N','ATA_D_N',N,100_000_000)]
+  });
+  dTransfer.slot=1500;
+  const dSell=tx('D-sells-N',second+520,[D,'POOL-D','ATA_D_N','ATA_POOL_D',TOKEN],{
+    pre:[1.2e9,1e9,0,0],post:[1.0e9,1.2e9,0,0],
+    preToken:[bal(2,D,N,200_000_000),bal(3,'POOL-D',N,0)],
+    postToken:[bal(2,D,N,0),bal(3,'POOL-D',N,200_000_000)],
+    ix:[tok('ATA_D_N','ATA_POOL_D',N,200_000_000)]
+  });
+  await wallets.readTx({address:C},{sig:'D-late-inbound',t:(second+490)*1000,quiet:true},()=>{},lateInbound);
+  await wallets.readTx({address:C},{sig:'C-sends-D-N',t:(second+500)*1000,quiet:true},()=>{},dTransfer);
+  await wallets.readTx({address:D},{sig:'D-sells-N',t:(second+520)*1000,quiet:true},()=>{},dSell);
+  const dOutcome=recipientOutcomes(db,C,N);
+  const dObserved=dOutcome.rows.flatMap(row=>row.observedSells).find(row=>row.sig==='D-sells-N');
+  assert.ok(dObserved);
+  assert.equal(dObserved.inventoryLink,'AMOUNT_COMPATIBLE_BUT_PROVENANCE_UNPROVEN');
+
   // Local wallet_trade timestamps can be skewed relative to the canonical RPC block_time.
   // Cross-Mint ordering must therefore use the captured transaction slots first and expose
   // the estimated-time window as evidence, rather than silently dropping a valid path.
