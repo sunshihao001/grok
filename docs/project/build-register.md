@@ -1040,3 +1040,17 @@ CI：R-66 的 tests run 47509615268 = FAIL；audit 47509615208 = PASS；web buil
 错误与边界：这次修正只解决“prior inbound 的链上顺序判断”错误，不把任何 inbound + later sell 升级为 transferred-inventory provenance。Solana 官方也明确一个钱包可以为同一 mint 持有多个 token accounts，因此仅靠单次 balance delta 不能证明 lot 来源。citeturn143775search0turn143775search3 仍需保持 AMOUNT_COMPATIBLE_BUT_PROVENANCE_UNPROVEN / INTRA_TRANSACTION_NET_DELTA_AMBIGUOUS / Token-2022 fee 等保守分类。
 
 下一件最高价值工作 / 可证伪条件：先取得 497e16ad→180b8fbd 最新 HEAD 的 Node24 tests、evidence/security、web、audit CI。若新增反例通过，再继续检查同一函数是否还有其他“用 blockTime 代替 canonical order”的路径；若没有，则停止 synthetic inventory 扩张，进入一个许可的 archived mainnet transaction replay，验证多 token-account、CPI、Token-2022、prior inbound 与 later sell 的真实组合。没有真实归档就保持 UNKNOWN。
+
+## 2026-12-16｜R-77：最新 blix 基线漂移 + 当前 PR #23 历史链完整性成为下一阻断；真实主网 replay 不应再用 synthetic fixture 代替
+
+本轮重新核实当前 GitHub 状态而不是沿用上一轮提交编号。PR #23 仍为 Draft/Open/未合并，head 是 integration/blix-evidence-readonly-20261108，当前 GitHub API 报告 head SHA=8004fc5db50cbeefaf0df8f11cb317f3f4c2b57d；PR #24 仍为独立 Draft，head=f452b6f601ecf81e38a7dc6112a71d8ea821ce1a。当前 blix 分支 head=303365a7fe72de1c617b4cff9356863a0b863f48。compare 显示 PR #23 相对当前 blix 为 diverged、ahead_by=589、behind_by=6，说明“最新 blix”已经不是 R-76 时的同一基线；在未做冲突审查前，不应继续把旧 CI/旧 HEAD 当作当前基线，更不应自动 rebase/merge。
+
+进一步发现：PR #23 当前 head 8004fc5 的父提交是 180b8fb；180b8fb 的父提交字段指向 497e16ad，但 GitHub commit API 对 497e16ad 返回 No commit found。8004fc5 本身存在且其 tree 包含当前 server/economic-events.mjs 的 canonical slot/block_tx_index prior-inbound 修正；180b8fb 也存在并包含对应 counterexample test，但其父链存在一个当前 API 无法解析的 commit object。该历史完整性问题尚未修复，不应通过强制移动分支或重写历史“为了 CI 变绿”。
+
+本轮还做了跨项目反证。shaurya35/solana-realtime-indexer 的公开工程把 live Yellowstone、recorded JSONL replay、slot-range backfill 都送进同一个 run_pipeline，并提供 500 个真实 mainnet transaction fixture、gap recovery 与 verify-range；其 README 记录 12 小时 mainnet soak、938 slots gap 被恢复、105,481/105,481 parity、0 duplicates。该项目的关键启示不是复制它的架构，而是：Blix 已经有 persistEvidence()/replay-economic-evidence.mjs 能接受离线 RPC JSON，因此当前真正缺口是“可许可、可固定、可审计的真实 jsonParsed mainnet corpus”，不是再造一套 replay 状态机。urlsolana-realtime-indexer READMEhttps://github.com/shaurya35/solana-realtime-indexer/blob/main/README.md
+
+zachsplat/solana-conformance 进一步提供了另一种可复用的评测思想：真实 mainnet legacy/v0/v1 corpus + hostile cases + reference runner；其 corpus 记录 slot、block index、version、err、block_time，并把真实 wire transaction 与 hostile parser cases 分开。当前 Blix 不需要复制其 runner，但应借鉴“真实 corpus + hostile counterexample”边界；这能直接服务当前 Token Account/Owner、lookup table、CPI、same-slot ordering 与 history-gap 验证。urlsolana-conformance READMEhttps://github.com/zachsplat/solana-conformance/blob/main/README.md
+
+本轮没有修改生产代码，没有重写 PR #23 历史，没有启动原 Blix server、live RPC、模型供应商、交易/签名/广播。没有取得新的 GitHub CI run：对当前 head 8004fc5 的 fetch_commit_workflow_runs 返回空列表，因此 R-76 的 production fix 与 regression test 当前仍只能标为 CODE_OBSERVED/COMMITTED，CI=UNKNOWN；真实 mainnet inventory provenance、PnL、common control、AI interpretation 仍 UNKNOWN。
+
+下一阻断：先解决“基线漂移 + 提交历史可恢复性”问题，再做真实 archived replay。可证伪条件：在不改变生产证据门槛的情况下，把 PR #23 的完整 tree 与当前 blix 303365a7 做一次受控 compare/rebase 审查；确认 6 个 base-side commits 是否会改变 economic-events、intelligence、preservation 或 CI contracts；同时恢复/确认 497e16ad 对象可解析。之后才有资格对新基线跑完整 Node24/evidence/security/web/audit CI。真实 replay 的最小样本应优先覆盖 A→B Token transfer、B prior inventory、B later sell、B→C SOL、C→Mint N，并保留 raw/jsonParsed RPC、slot、block index（若可取得）、Token Account Owner/Mint、CPI、Token-2022、SOL/WSOL 与历史缺口；否则继续保持 UNKNOWN。
