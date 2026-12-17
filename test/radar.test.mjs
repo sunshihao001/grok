@@ -479,8 +479,11 @@ test("holder ledger: a partial book is seeded from the chain once, then follows 
   const srv = http.createServer((req, res) => {
     let body = ""; req.on("data", (c) => body += c).on("end", () => {
       const q = JSON.parse(body);
-      const out = q.method === "getAccountInfo" ? { value: { owner: "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb", data: [Buffer.from([6]).toString("base64")] } }
-        : [acct("A", 2e5), acct("B", 1e5), acct("C", 5e5), acct("D", 0)];
+      const out = q.method === "getAccountInfo"
+        ? { value: { owner: "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb", data: [Buffer.from([6]).toString("base64")] } }
+        : q.method === "getTokenSupply"
+          ? { context: { slot: 900 }, value: { amount: "1000000000", decimals: 6 } }
+          : [acct("A", 2e5), acct("B", 1e5), acct("C", 5e5), acct("D", 0)];
       res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ jsonrpc: "2.0", id: q.id, result: out }));
     });
   });
