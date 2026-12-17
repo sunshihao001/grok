@@ -93,8 +93,10 @@ test('PR24 AI workflow calls PR23 offline evidence for one Mint; full SQLite rem
     });
     assert.deepEqual(seen,['mint-facts','mint-economic-evidence']);
     assert.equal(result.status,'DRAFT_WITH_INCOMPLETE_EVIDENCE');
-    assert.equal(result.evidence[1].result.facts.recipients[0].observedSells[0].sig,'receiver-sells');
-    assert.equal(result.evidence[1].result.facts.recipients[0].sellObservation,'LOCAL_SELL_SUMMARY_OBSERVED');
+    const recipientEvidence = result.evidence[1].result.facts.recipients.find(x => x.toOwner === B);
+    assert.ok(recipientEvidence, 'recipient ordering is not evidence; locate the selected B owner explicitly');
+    assert.equal(recipientEvidence.observedSells[0].sig,'receiver-sells');
+    assert.equal(recipientEvidence.sellObservation,'LOCAL_SELL_SUMMARY_OBSERVED');
     assert.equal(result.evidence[1].result.evidenceLevel,'CAPTURED_LOCAL_ARCHIVE_NOT_FULL_CHAIN_VERIFIED');
     assert.equal(result.assessment.evidenceLevel,'UNVERIFIED_MODEL_INTERPRETATION');
     assert.ok(result.unknowns.some(x=>/history is not complete/.test(x)));
