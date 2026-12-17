@@ -84,8 +84,9 @@ test('no-model Blix Mint inspection reads a real disposable SQLite file through 
   assert.equal(report.evidence[0].result.facts.recipients[0].signature,'synthetic-transfer');
   assert.equal(report.evidence[0].result.facts.recipients[0].fromOwner,fromOwner);
   assert.equal(report.evidence[0].result.facts.recipients[0].toOwner,toOwner);
-  assert.equal(report.evidence[0].result.facts.recipients[0].sellObservation,
-    'LOCAL_SELL_SUMMARY_OBSERVED');
+  const recipientEvidence = report.evidence[0].result.facts.recipients.find(x => x.toOwner === toOwner);
+  assert.ok(recipientEvidence, 'Mint-first recipient ordering is bounded and not semantically meaningful');
+  assert.equal(recipientEvidence.sellObservation,'LOCAL_SELL_SUMMARY_OBSERVED');
   assert.equal(report.continuation.stages.monitoring,'NOT_RUNNING_NO_AUTONOMOUS_WATCHER');
   assert.ok(report.unknowns.some(x=>x.includes('complete')||x.includes('unknown')));
   const remaining=await (await fetch(base+'/health')).json();
