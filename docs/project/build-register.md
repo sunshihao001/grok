@@ -1054,3 +1054,19 @@ zachsplat/solana-conformance 进一步提供了另一种可复用的评测思想
 本轮没有修改生产代码，没有重写 PR #23 历史，没有启动原 Blix server、live RPC、模型供应商、交易/签名/广播。没有取得新的 GitHub CI run：对当前 head 8004fc5 的 fetch_commit_workflow_runs 返回空列表，因此 R-76 的 production fix 与 regression test 当前仍只能标为 CODE_OBSERVED/COMMITTED，CI=UNKNOWN；真实 mainnet inventory provenance、PnL、common control、AI interpretation 仍 UNKNOWN。
 
 下一阻断：先解决“基线漂移 + 提交历史可恢复性”问题，再做真实 archived replay。可证伪条件：在不改变生产证据门槛的情况下，把 PR #23 的完整 tree 与当前 blix 303365a7 做一次受控 compare/rebase 审查；确认 6 个 base-side commits 是否会改变 economic-events、intelligence、preservation 或 CI contracts；同时恢复/确认 497e16ad 对象可解析。之后才有资格对新基线跑完整 Node24/evidence/security/web/audit CI。真实 replay 的最小样本应优先覆盖 A→B Token transfer、B prior inventory、B later sell、B→C SOL、C→Mint N，并保留 raw/jsonParsed RPC、slot、block index（若可取得）、Token Account Owner/Mint、CPI、Token-2022、SOL/WSOL 与历史缺口；否则继续保持 UNKNOWN。
+
+
+## 2026-12-17 R-78 — current-head CI failures separated into test-contract drift vs unresolved production behavior
+
+- Re-ran the current PR #23 head against the repository's real Actions result for `f23bf089` (Node 24.22.3). The audit job passed; the full test job and evidence job failed. Web build completed successfully and security tests were 20/20.
+- The failing assertions showed several **order-dependent Mint-first tests** were assuming `recipients[0]` represented a particular sender/owner. The underlying reader intentionally ranks locally observed/captured senders and does not make array position a semantic claim. Three tests were corrected to locate the intended owner/edge explicitly rather than weakening production evidence semantics:
+  - `test/ai-economic-workflow.test.mjs`
+  - `test/intelligence-inspect-sqlite-http.test.mjs`
+  - `test/offline-mint-report.test.mjs`
+- The holder-ledger failure was traced to a stale RPC fixture: current `server/holders.js` `seedBook()` requires a valid `getTokenSupply` response (amount, decimals, slot), while the test mock returned the account list for every non-`getAccountInfo` method. The fixture now supplies a deterministic 1B-token, 6-decimal, slot-900 response. This is test-only and preserves the production supply validation.
+- Current head after these reversible test-only changes: `365ced7ec6b08526fefd2f54b4fdfda76243044e`. **CI for this new head is still pending/unknown**; no pass is claimed yet.
+- Two evidence failures remain unresolved and are deliberately **not papered over**:
+  1. `test/wallet-evidence-chain.test.mjs` time-conflict case currently returns no recipient row instead of the intended `CHAIN_ORDER_TIME_CONFLICT` observation.
+  2. The post-capture chain test cannot find the expected `D-sells-N` observation.
+  These may indicate integration-fixture/reader behavior rather than a production economic-rule bug; next work must isolate the captured SQLite state before changing production code.
+- No mainnet, live server, signing, trading, payment, or provider spend was used.
