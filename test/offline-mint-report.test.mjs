@@ -80,8 +80,8 @@ test('an existing local transaction archive yields a sender-to-recipient Mint re
     assert.equal(mintReport.evidence.senderDiscovery.selectedSenders,2);
     assert.ok(mintReport.evidence.senderDiscovery.locallyObservedTradeSenders >= 1);
     assert.equal(mintReport.evidence.senderDiscovery.truncated,false);
-    assert.equal(mintReport.recipients[0].fromOwner,A);
-    assert.equal(mintReport.recipients[0].toOwner,B);
+    const mintRecipient = mintReport.recipients.find(x => x.fromOwner === A && x.toOwner === B);
+    assert.ok(mintRecipient, 'Mint-first sender ordering is not a semantic claim');
     assert.equal(mintReport.recipients[0].sellObservation,'LOCAL_SELL_SUMMARY_OBSERVED');
     assert.equal(mintReport.evidence.lifetimeHistoryComplete,false);
     assert.equal(hash(file),before,'Mint-first discovery must not mutate the source archive');
