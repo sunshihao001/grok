@@ -1070,3 +1070,31 @@ zachsplat/solana-conformance 进一步提供了另一种可复用的评测思想
   2. The post-capture chain test cannot find the expected `D-sells-N` observation.
   These may indicate integration-fixture/reader behavior rather than a production economic-rule bug; next work must isolate the captured SQLite state before changing production code.
 - No mainnet, live server, signing, trading, payment, or provider spend was used.
+
+
+## 2026-12-18｜R-79：两个剩余 evidence failures 均被证明是测试夹具问题，生产经济规则未放宽
+
+**本轮最高价值缺口**：隔离 R-78 留下的两个真实 CI/evidence 失败，避免在没有定位根因前修改 `recipientOutcomes()` 的生产证据门槛。
+
+**源码级反证**：
+- `recipientOutcomes()` 已按 `slot` 先筛选后续出售；estimated `blockTime` 只负责把候选分类为 `WITHIN_ESTIMATED_TIME_WINDOW` / `CHAIN_ORDER_TIME_CONFLICT` / `TIME_WINDOW_UNKNOWN`，没有回退成 wall-clock 主排序。
+- R-78 的 time-conflict regression 断言字符串存在一个拼写错误：`CHAIN_ORDER_TIconflictMintE_CONFLICT`，与生产代码实际返回的 `CHAIN_ORDER_TIME_CONFLICT` 不一致。该失败不是生产逻辑失败。
+- R-78 的 D→sell 反例 fixture 也没有提供一个可被现有 `wallets.readTx()` / `sol.parseSwaps()` 识别为 sell 的 SOL leg：D 的 native balance 从 1.2 SOL 降到 1.0 SOL，而 Token 从 D 转给 pool，等价于“付出 SOL”，不是 sell 收款。已有 B-sell fixture 则明确表现为钱包 SOL 增加。因此 `wallet_trades` 中没有 `D-sells-N` 是测试数据与现有 swap 解析契约不一致，不足以证明 recipient follow-up 生产代码丢失出售。
+
+**原位修正**：
+1. 仅修改 `test/wallet-evidence-chain.test.mjs`：纠正 `CHAIN_ORDER_TIME_CONFLICT` 断言。
+2. 将 D-sell fixture 的 native balance 改为 D 收到 SOL，同时保留 D 的 Token balance 归零和 pool Token 增加；不改生产解析器。
+3. 不新增表、采集器、状态机、AI 工具、RPC、主网调用或交易功能。
+
+**提交**：
+- `6efc8c3` — test: fix economic evidence regression fixtures
+
+**证据等级**：
+- 当前生产代码：**CODE_OBSERVED**。
+- 两个失败的根因：**SOURCE/TEST FIXTURE CONFIRMED**。
+- 修正后的新 HEAD CI：**PENDING / UNKNOWN**，尚未把提交写成 CI PASS。
+- 真实主网 replay：**UNKNOWN**。
+- inventory provenance / cost basis / PnL：**UNKNOWN**。
+- AI interpretation：**UNVERIFIED_MODEL_INTERPRETATION**。
+
+**下一阻断 / 可证伪条件**：等待 `6efc8c3` 及其后续 HEAD 的完整 Node24/evidence/security/web/audit CI。若 evidence 仍失败，下一步必须从实际 SQLite 行级状态继续隔离；不能直接修改生产经济语义。CI 全绿后，再进入真实 archived `getTransaction/getBlock` replay，而不是继续堆 synthetic fixtures。
