@@ -116,7 +116,7 @@ test('later slot with earlier estimated blockTime is surfaced as a time conflict
   await wallets.readTx({address:sender},{sig:'time-conflict-transfer',t:2000000,quiet:true},()=>{},transfer);
   await wallets.readTx({address:receiver},{sig:'time-conflict-sell',t:1999000,quiet:true},()=>{},sell);
   const outcome=recipientOutcomes(db,sender,conflictMint,10,24).rows[0];
-  assert.equal(outcome.sellObservation,'CHAIN_ORDER_TIconflictMintE_CONFLICT');
+  assert.equal(outcome.sellObservation,'CHAIN_ORDER_TIME_CONFLICT');
   assert.equal(outcome.observedSells.length,0);
   assert.equal(outcome.timeConflicts.length,1);
   assert.equal(outcome.timeConflicts[0].sell_slot,5001);
@@ -229,7 +229,7 @@ test('full read-only economic chain survives a post-capture failure and keeps ca
   });
   dTransfer.slot=1500;
   const dSell=tx('D-sells-N',second+520,[D,'POOL-D','ATA_D_N','ATA_POOL_D',TOKEN],{
-    pre:[1.2e9,1e9,0,0],post:[1.0e9,1.2e9,0,0],
+    pre:[1.0e9,1.0e9,0,0],post:[1.2e9-5000,0.8e9,0,0],
     preToken:[bal(2,D,N,200_000_000),bal(3,'POOL-D',N,0)],
     postToken:[bal(2,D,N,0),bal(3,'POOL-D',N,200_000_000)],
     ix:[tok('ATA_D_N','ATA_POOL_D',N,200_000_000)]
