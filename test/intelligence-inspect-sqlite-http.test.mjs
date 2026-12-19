@@ -50,6 +50,14 @@ test('no-model Blix Mint inspection reads a real disposable SQLite file through 
     .run('synthetic-local-sell',toOwner,mint,'sell',1,1700000080000);
   db.close();
   const hashBefore=digest(file);
+  const direct = await makeOfflineEconomicReader({databasePath:file})({mint});
+  const directRecipient = direct.recipients.find(x => x.toOwner === toOwner);
+  assert.ok(directRecipient, 'offline CLI must preserve the Mint-first recipient before HTTP wrapping');
+  assert.equal(directRecipient.sellObservation,'LOCAL_SELL_SUMMARY_OBSERVED');
+  const sellRow = db = new DatabaseSync(file);
+  assert.ok(sellRow.prepare('SELECT 1 FROM wallet_trades WHERE sig=? AND wallet=? AND mint=? AND side=?').get('synthetic-local-sell',toOwner,mint,'sell'));
+  assert.ok(sellRow.prepare('SELECT status,slot FROM econ_transactions WHERE sig=?').get('synthetic-local-sell'));
+  sellRow.close();
   const server=createResearchHttpServer({
     model:null,
     readEconomic:makeOfflineEconomicReader({databasePath:file}),
