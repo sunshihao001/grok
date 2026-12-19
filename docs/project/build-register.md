@@ -1098,3 +1098,33 @@ zachsplat/solana-conformance 进一步提供了另一种可复用的评测思想
 - AI interpretation：**UNVERIFIED_MODEL_INTERPRETATION**。
 
 **下一阻断 / 可证伪条件**：等待 `6efc8c3` 及其后续 HEAD 的完整 Node24/evidence/security/web/audit CI。若 evidence 仍失败，下一步必须从实际 SQLite 行级状态继续隔离；不能直接修改生产经济语义。CI 全绿后，再进入真实 archived `getTransaction/getBlock` replay，而不是继续堆 synthetic fixtures。
+
+## 2026-12-19｜R-80：当前 HEAD 的真实 CI 失败重新定位——测试语义/夹具仍落后于现行证据规则，未降低生产门槛
+
+本轮先重新核实当前 PR #23 head=df043fecbf2af593e67e98db21b0145977f8817e、PR #24 仍为独立 Draft、当前 blix=303365a7fe72de1c617b4cff9356863a0b863f48。PR #23 相对 blix 仍 diverged（ahead 597 / behind 6），未自动 rebase/merge。
+
+最新真实 CI（前一 HEAD 765127f5）：GitHub Actions push run 50277109546 的 Node24 test job 失败；security 20/20、web build PASS，audit PASS。test:evidence 99 tests 中 95 PASS、4 FAIL。失败日志确认：
+1. intelligence-inspect-sqlite-http.test.mjs 与 offline-mint-report.test.mjs 都得到 NOT_OBSERVED_IN_CAPTURED_WINDOW 而测试期待 LOCAL_SELL_SUMMARY_OBSERVED；
+2. wallet-evidence-chain.test.mjs 的 time-conflict fixture 没有真正的 SOL-in leg，因此现有 sol.parseSwaps() 合约不会生成 sell summary；
+3. post-capture D case 的 200M sell 对应此前 transfer 只有 100M，且另一个 100M inbound 的 slot=2000 晚于 transfer slot=1500、早于 sell，因此“单次 transfer 可完整解释”不成立，当前生产分类 CANNOT_BE_FULLY_SOURCED_FROM_THIS_SINGLE_TRANSFER 比测试期待的 AMOUNT_COMPATIBLE_BUT_PROVENANCE_UNPROVEN 更保守且正确；该后续 inbound 不应成为 prior inventory。
+
+已做的最小可逆修正：
+- 在 time-conflict fixture 中把 sell 改成真实 Token-out + SOL-in，仍保持 sell slot=5001、blockTime=1999 < transfer blockTime=2000，以便测试真正验证 CHAIN_ORDER_TIME_CONFLICT。
+- 将 D counterexample 期望改为 CANNOT_BE_FULLY_SOURCED_FROM_THIS_SINGLE_TRANSFER，并显式断言不得升级为 PRIOR_CAPTURED_INBOUND_ACTIVITY_EXISTS。
+- 在 HTTP Mint inspection 测试中增加一层直接 offline-reader + SQLite 行级诊断：确认本地 sell summary 与 captured transaction 在 HTTP 包装之前是否已经存在；这不是生产逻辑变更。该诊断保持 SQLite 只读/不变更。
+- 没有修改 recipientOutcomes() 的经济证据门槛，没有新增采集器/状态机/RPC/AI工具。
+
+重要未决项：HTTP/offline Mint 两个 LOCAL_SELL_SUMMARY_OBSERVED 失败尚未被生产代码级别证明为 bug。当前新增诊断的目的就是把问题隔离到 offline CLI/reader 还是 HTTP wrapper/test fixture。由于 GitHub 对后续 API-commit 尚未返回新的 workflow run，本轮不能宣称这些修正已 CI 通过。
+
+协议反证：Solana 官方 getTransaction 当前返回 slot、estimated blockTime、transactionIndex（Agave <4.0 可能缺失）以及 pre/postTokenBalances；transactionIndex 是 block 内位置，不能把 estimated blockTime 当 canonical order。
+
+证据等级：
+- 当前生产经济代码：CODE_OBSERVED；
+- 前一 HEAD security/web/audit：REAL_GITHUB_CI PASS；
+- 前一 HEAD full/evidence：REAL_GITHUB_CI FAIL；
+- 新 R-80 commits：COMMITTED，CI PENDING/UNKNOWN；
+- archived/mainnet replay：UNKNOWN；
+- inventory/cost basis/PnL/common control：UNKNOWN；
+- AI interpretation：UNVERIFIED_MODEL_INTERPRETATION。
+
+下一件最高价值工作 / 可证伪条件：先取得 df043fec 后续真实 GitHub Actions；若两个 Mint inspection failures 的直接 offline-reader 也失败，继续定位 CLI/reader 的实际 SQLite 行查询；若直接 reader 通过而 HTTP 失败，则只修 HTTP 数据包装/fixture，不碰经济规则。只有 evidence + full tests 稳定后，才进入固定真实 archived mainnet corpus replay。
