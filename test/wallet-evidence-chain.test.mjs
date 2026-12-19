@@ -109,7 +109,7 @@ test('later slot with earlier estimated blockTime is surfaced as a time conflict
   };
   const sell={
     slot:5001, blockTime:1999,
-    meta:{err:null,fee:5000,preBalances:[1e9,1e9,0,0,0],postBalances:[1e9-5000,1e9,0,0,0],
+    meta:{err:null,fee:5000,preBalances:[1e9,1e9,0,0,0],postBalances:[1.2e9-5000,0.8e9,0,0,0],
       preToken:[bal(2,receiver,conflictMint,100),bal(3,POOL,conflictMint,0)],postToken:[bal(2,receiver,conflictMint,0),bal(3,POOL,conflictMint,100)],innerInstructions:[],logMessages:[]},
     transaction:{signatures:['time-conflict-sell'],message:{accountKeys:[receiver,POOL,'ATA_R','ATA_P',TOKEN],instructions:[tok('ATA_R','ATA_P',conflictMint,100)]}}
   };
@@ -240,7 +240,9 @@ test('full read-only economic chain survives a post-capture failure and keeps ca
   const dOutcome=recipientOutcomes(db,C,N);
   const dObserved=dOutcome.rows.flatMap(row=>row.observedSells).find(row=>row.sig==='D-sells-N');
   assert.ok(dObserved);
-  assert.equal(dObserved.inventoryLink,'AMOUNT_COMPATIBLE_BUT_PROVENANCE_UNPROVEN');
+  assert.equal(dObserved.inventoryLink,'CANNOT_BE_FULLY_SOURCED_FROM_THIS_SINGLE_TRANSFER');
+  assert.notEqual(dObserved.inventoryLink,'PRIOR_CAPTURED_INBOUND_ACTIVITY_EXISTS',
+    'the later-slot inbound must not be treated as prior inventory for the earlier transfer');
 
   // Local wallet_trade timestamps can be skewed relative to the canonical RPC block_time.
   // Cross-Mint ordering must therefore use the captured transaction slots first and expose
