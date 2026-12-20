@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { decodeEvidence, persistEvidence, recipientCandidates, crossMintCandidates, transactionEvidence, missingEvidence, recipientOutcomes, setWalletProcessing, retryableWalletProcessing } from '../server/economic-events.mjs';
+import { decodeEvidence, persistEvidence, recipientCandidates, crossMintCandidates, transactionEvidence, missingEvidence, recipientOutcomes, setWalletProcessing, retryableWalletProcessing, recordBlockTransactionOrder } from '../server/economic-events.mjs';
 const A='A_OWNER', B='B_OWNER', C='C_OWNER', POOL='POOL_OWNER', M='MINT_M', N='MINT_N';
 const TOKEN='TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', SYSTEM='11111111111111111111111111111111';
 const bal=(accountIndex, owner, mint, amount)=>({accountIndex, owner, mint, uiTokenAmount:{amount:String(amount),decimals:6}});
@@ -160,5 +160,27 @@ test('missing RPC blockTime must remain UNKNOWN even when the recipient has a lo
  assert.equal(result.rows[0].followupStatus,'TRANSFER_TIME_OR_MINT_UNKNOWN');
  assert.equal(result.rows[0].sellObservation,'TRANSFER_TIME_OR_MINT_UNKNOWN');
  assert.deepEqual(result.rows[0].observedSells,[]);
+ d.close();
+});
+
+test('same-slot follow-up uses archived block transaction order when available',()=>{
+ const d=setup();
+ const transferTx=mixed(); transferTx.slot=50; transferTx.blockTime=2000;
+ const sellTx=tx({at:1999,slot:50,accounts:[B,'POOL',TOKEN,SYSTEM]});
+ store(d,'same-slot-transfer',transferTx);
+ store(d,'same-slot-sell',sellTx);
+ d.prepare('INSERT INTO wallet_trades VALUES(?,?,?,?,?,?)').run('same-slot-sell',B,M,'sell',1999_000,1);
+ const block={slot:50,transactions:[
+   transferTx,
+   sellTx,
+ ]};
+ // Replay the block's canonical transaction array into the already captured evidence.
+ block.transactions[0].transaction.signatures[0]='same-slot-transfer';
+ block.transactions[1].transaction.signatures[0]='same-slot-sell';
+ const order=recordBlockTransactionOrder(d,block,50);
+ assert.equal(order.matched,2);
+ const result=recipientOutcomes(d,A,M,20,24);
+ assert.equal(result.rows.length,1);
+ assert.equal(result.rows[0].observedSells[0].sig,'same-slot-sell');
  d.close();
 });
