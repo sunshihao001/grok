@@ -1128,3 +1128,28 @@ zachsplat/solana-conformance 进一步提供了另一种可复用的评测思想
 - AI interpretation：UNVERIFIED_MODEL_INTERPRETATION。
 
 下一件最高价值工作 / 可证伪条件：先取得 df043fec 后续真实 GitHub Actions；若两个 Mint inspection failures 的直接 offline-reader 也失败，继续定位 CLI/reader 的实际 SQLite 行查询；若直接 reader 通过而 HTTP 失败，则只修 HTTP 数据包装/fixture，不碰经济规则。只有 evidence + full tests 稳定后，才进入固定真实 archived mainnet corpus replay。
+
+## 2026-12-20｜R-81：把同-slot canonical order 从“已支持但无法回放”变成现有离线 replay 的可验证路径
+
+本轮先核实当前基线：PR #23 head=2a7783b10d00fb483c10a68741b8c0d71e40c9bc，仍 Draft/Open/未合并；PR #24 仍独立 Draft；当前 blix=303365a7fe72de1c617b4cff9356863a0b863f48。当前 head 没有 GitHub Actions workflow run/status，因此不把旧 CI 结果继承为新 HEAD PASS。
+
+高价值缺口不是再增加 Mint/wallet synthetic rules，而是：economic-events.mjs 已有 recordBlockTransactionOrder()，但现有 scripts/replay-economic-evidence.mjs 只回放 getTransaction(jsonParsed)；没有把真实 archived getBlock transaction array 的 canonical block index 写入已有 econ_transactions。因此 same-slot transfer→sell 即使真实 archived 数据存在，也只能保持 UNKNOWN。该缺口会直接影响 recipient later-sell、cross-Mint temporal ordering 和真实 replay acceptance。
+
+原位最小修正：
+- scripts/replay-economic-evidence.mjs 新增可选 --block ARCHIVED_BLOCK_JSON_FILE；仍只读取已有 SQLite、已有 JSON、无 RPC/服务/签名/交易。回放 transaction 后调用现有 recordBlockTransactionOrder()，不新增表/状态机。
+- test/economic-events.test.mjs 增加 same-slot transfer/sell 回归：两个交易同 slot，archived block order 写入 block_tx_index 后，recipientOutcomes() 能把后一个交易识别为 later sell。测试同时保持 blockTime 正序，避免把 canonical-order 与 estimated-time conflict 混为一个 case。
+
+这不是证明真实主网行为；它只证明已有 canonical ordering 逻辑现在可以由现有离线 replay 载入 block 内顺序。真实 archived/mainnet corpus 仍 UNKNOWN。
+
+证据等级：
+- economic-events.mjs recordBlockTransactionOrder：CODE_OBSERVED；本轮未改变其生产语义。
+- replay CLI --block：FIX_COMMITTED，待 CI。
+- same-slot regression：TEST_ADDED，待 CI。
+- 当前新 HEAD CI：UNKNOWN/PENDING。
+- 真实 archived getBlock replay：UNKNOWN，尚无许可 corpus。
+- inventory provenance / cost basis / PnL / common control：UNKNOWN。
+- AI interpretation：UNVERIFIED_MODEL_INTERPRETATION。
+
+错误与边界：block_tx_index 只能证明同一 block 内的 canonical transaction position；它不能证明 Token inventory provenance、SOL capital provenance 或 common control。缺失 block index 时仍保持 UNKNOWN；不得用 blockTime 反向制造 canonical order。
+
+下一件最高价值工作 / 可证伪条件：先核验 e22c62e 后续 Node24/evidence/security/web/audit CI。若 same-slot regression 通过，停止继续扩张 synthetic ordering cases，转入一个许可的真实 archived transaction + block corpus：至少包含同-slot transfer/sell、CPI、Token Account Owner/Mint、Token-2022 fee、SOL/WSOL 和 history-gap case。
