@@ -166,7 +166,7 @@ test('missing RPC blockTime must remain UNKNOWN even when the recipient has a lo
 test('same-slot follow-up uses archived block transaction order when available',()=>{
  const d=setup();
  const transferTx=mixed(); transferTx.slot=50; transferTx.blockTime=2000;
- const sellTx=tx({at:1999,slot:50,accounts:[B,'POOL',TOKEN,SYSTEM]});
+ const sellTx=tx({at:2001,slot:50,accounts:[B,'POOL',TOKEN,SYSTEM]});
  store(d,'same-slot-transfer',transferTx);
  store(d,'same-slot-sell',sellTx);
  d.prepare('INSERT INTO wallet_trades VALUES(?,?,?,?,?,?)').run('same-slot-sell',B,M,'sell',1999_000,1);
