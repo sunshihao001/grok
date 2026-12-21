@@ -1153,3 +1153,27 @@ zachsplat/solana-conformance 进一步提供了另一种可复用的评测思想
 错误与边界：block_tx_index 只能证明同一 block 内的 canonical transaction position；它不能证明 Token inventory provenance、SOL capital provenance 或 common control。缺失 block index 时仍保持 UNKNOWN；不得用 blockTime 反向制造 canonical order。
 
 下一件最高价值工作 / 可证伪条件：先核验 e22c62e 后续 Node24/evidence/security/web/audit CI。若 same-slot regression 通过，停止继续扩张 synthetic ordering cases，转入一个许可的真实 archived transaction + block corpus：至少包含同-slot transfer/sell、CPI、Token Account Owner/Mint、Token-2022 fee、SOL/WSOL 和 history-gap case。
+
+
+## 2026-12-21｜R-82：当前 e7ee7595 的两项 Mint-first CI 失败继续证明是测试把 bounded recipient 数组位置当成语义；生产排序/证据规则不应为测试位置稳定化
+
+本轮先核实真实 GitHub 状态：PR #23 当前 head 为 e7ee7595d5df5b205927965458c9cf23124ab126，仍 Draft/Open/未合并；PR #24 仍为独立 Draft。该 HEAD 的真实 GitHub Actions：Node tests run 50611676721 FAIL；其中 security 20/20 PASS、web build PASS、audit run 50611676731 PASS；没有把这些 PASS 继承为新 HEAD 全绿。
+
+对当前失败进行源码级定位后，发现 R-80 已修掉了 HTTP/offline 两层的第一处直接 owner 查找，但测试中仍残留两个数组位置断言：test/intelligence-inspect-sqlite-http.test.mjs 直接要求 recipients[0] 是 synthetic-transfer；test/offline-mint-report.test.mjs 直接要求 mintReport.recipients[0] 的 sellObservation。当前 inspect-economic-mint.mjs 明确按 locallyObservedTrades DESC, capturedSignatures DESC, sender ASC 选取 bounded sender set；因此 recipient 数组位置不是业务语义。当前生产排序也没有承诺“某 owner 必须在第 0 行”。
+
+原位最小修正：
+1. test/offline-mint-report.test.mjs 改为使用已存在的 mintRecipient = recipients.find(x => x.fromOwner===A && x.toOwner===B) 后断言 sellObservation。
+2. test/intelligence-inspect-sqlite-http.test.mjs 改为按 toOwner===toOwner 找到 synthetic-transfer，再验证 signature/fromOwner/toOwner/sellObservation。
+3. 没有修改 production inspect-economic-mint.mjs、recipientCandidates()、recipientOutcomes() 或任何 evidence threshold。
+
+提交：73073abc0f2d6885fa86559e92e7cc5d8e657b40、ce3a15da61c99566b82bb89f6ece3766317bd369。
+
+协议/跨项目反证：Solana 官方当前 getTransaction 定义 transactionIndex 为 block 内交易位置；getBlock 返回完整 block transaction 数据；blockTime 仍只是 estimated production time。官方 Transaction Introspection 还明确 versioned transaction 的静态 account keys、lookup-table 地址和 CPI instruction 是不同层次，不能把解析数组位置当经济语义。zachsplat/solana-conformance 的真实 mainnet corpus 也采用“真实 corpus + hostile cases + reference verdict”而非依赖数组位置，当前 corpus 已覆盖 legacy/v0/v1；这进一步支持 Blix 应以字段/关系断言而非列表位置做 acceptance。
+
+新增重要协议发现：Solana Foundation 当前开发资料明确提示 v1 transaction 已在 mainnet live；getTransaction / getBlock 的 maxSupportedTransactionVersion 应支持 1，否则包含 v1 transaction 的请求可能失败。当前 Blix server/solana.js 的 transaction() 与 heliusTx() 已使用 maxSupportedTransactionVersion: 1，所以这是 CODE_OBSERVED / 已有正确实现，不是本轮新代码；真实 v1 mainnet replay 仍 UNKNOWN。
+
+证据等级：测试修正 COMMITTED；最新 HEAD CI 在本轮提交后仍 PENDING/UNKNOWN；security/web/audit 仅对 e7ee7595 为真实 PASS；真实 archived mainnet replay UNKNOWN；inventory provenance/cost basis/PnL/common control UNKNOWN；AI interpretation UNVERIFIED_MODEL_INTERPRETATION。
+
+错误与反例：不能把 recipients[0] 的变化当成生产回归；bounded sender selection 本来允许顺序变化。也不能因为 v1 已在 mainnet live 就宣称 Blix 已经真实解析过 v1；当前只证明代码请求参数支持 v1。
+
+下一阻断 / 可证伪条件：等待 73073abc、ce3a15da 后的真实 Node24/evidence/security/web/audit CI。若这两个失败消失，停止继续增加 synthetic recipient-order cases，进入真实 archived corpus acceptance；优先用公开/可许可 corpus 验证 legacy/v0/v1 + lookup tables + CPI + same-slot block order + Token-2022 fee。若 CI 仍失败，继续按具体 assertion 从 SQLite/reader 层定位，不改生产证据门槛。
