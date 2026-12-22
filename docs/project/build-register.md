@@ -1177,3 +1177,41 @@ zachsplat/solana-conformance 进一步提供了另一种可复用的评测思想
 错误与反例：不能把 recipients[0] 的变化当成生产回归；bounded sender selection 本来允许顺序变化。也不能因为 v1 已在 mainnet live 就宣称 Blix 已经真实解析过 v1；当前只证明代码请求参数支持 v1。
 
 下一阻断 / 可证伪条件：等待 73073abc、ce3a15da 后的真实 Node24/evidence/security/web/audit CI。若这两个失败消失，停止继续增加 synthetic recipient-order cases，进入真实 archived corpus acceptance；优先用公开/可许可 corpus 验证 legacy/v0/v1 + lookup tables + CPI + same-slot block order + Token-2022 fee。若 CI 仍失败，继续按具体 assertion 从 SQLite/reader 层定位，不改生产证据门槛。
+
+
+## 2026-12-22｜R-83：离线 replay 接受原始 JSON-RPC 响应，解除真实 archived block 输入的格式阻断
+
+本轮选择的真实缺口：不是再增加 Mint / wallet / PnL 规则，而是检查 R-81 的 --block replay 是否真的能消费公开 archived Solana RPC 文件。交叉核对 zachsplat/solana-conformance 的实际 corpus puller 后确认：其 corpus/blocks/<slot>.json.gz 保存的是完整 getBlock RPC response 原样数据，而 Blix 原来的 replay-economic-evidence.mjs 只接受已经剥掉 JSON-RPC envelope 的 result object。官方 Solana RPC 示例也明确返回 jsonrpc/result/id 形式。citeturn949634search0turn980045search0
+
+关键源码反证：
+- zachsplat/solana-conformance/tools/pull_corpus.py 的 get_block(..., raw=True) 原样保存 HTTP JSON bytes；build() 随后显式读取 d["result"]。
+- Blix 原 replay-economic-evidence.mjs 直接把整个文件作为 block/result 使用，因此对这种原样 archived RPC response 会拿不到顶层 transactions / slot。
+- R-81 虽已加入 --block，但若输入格式不兼容真实 archive，R-81 只能算“有接口”，不能算“可用于真实 corpus”。
+
+原位最小修正：
+1. replay-economic-evidence.mjs 增加单一 rpcResult() 解包函数：只处理顶层 JSON-RPC result envelope，同时继续兼容已有 raw result/object/array 输入。
+2. transaction archive 与 block archive 都走同一解包边界；没有新增 RPC client、采集器、状态机或数据库。
+3. 新增 test/replay-economic-evidence.test.mjs：使用完整 JSON-RPC transaction response + 完整 JSON-RPC block response，验证现有 SQLite 中 transaction 能被写入、block order 能匹配已捕获 signature 并写入 block_tx_index。
+4. 将该测试加入现有 test 与 test:evidence，没有改变生产证据阈值。
+
+提交：
+- fdcc68a21db749b4c46f09cd28efd62fd6ed4f7b — replay 接受 JSON-RPC envelope。
+- 12f910dcce700291f33ff12322c9da693f684a4a — replay envelope regression。
+- 938e82275d90b676dbaf1f2c62578d4e23ae4160 — 纳入现有 test/evidence 命令。
+
+跨项目反证：zachsplat/solana-conformance 当前公开 corpus 已覆盖 legacy/v0/v1，保存 412 个 mainnet blocks、319,746 transactions；其 block 文件是 RPC response 原样归档，且每笔 transaction 另记录 slot/index/version。它说明真实 v1/lookup-table wire corpus 已存在，但不证明 Blix 的经济 decoder 已通过这些数据。citeturn980045search1
+
+协议边界：Solana 当前 getBlock 支持 maxSupportedTransactionVersion 0/1；如果省略则 versioned transaction 可能导致整个 block 请求失败。getTransaction 同样要求显式支持最高版本；官方当前文档将 transactionIndex 定义为 block 内位置，且旧 Agave 版本可能不返回该字段。Blix 当前请求参数支持 v1；本轮只修 archived envelope 兼容，没有把“支持 v1 请求”写成“真实 v1 经济解析已验证”。citeturn980045search0turn980045search7
+
+证据等级：
+- replay envelope compatibility：CODE_COMMITTED。
+- offline regression：TEST_COMMITTED。
+- GitHub Actions for 938e82275d90b676dbaf1f2c62578d4e23ae4160：PENDING / UNKNOWN；当前工具未取得该新 HEAD 的 workflow run，因此不宣称 CI PASS。
+- 公开真实 mainnet corpus 存在：EXTERNAL_SOURCE_OBSERVED。
+- Blix 对真实 v1/CPI/Token-2022/lookup-table corpus 的经济 replay：UNKNOWN。
+- inventory provenance / cost basis / PnL / common control：UNKNOWN。
+- AI interpretation：UNVERIFIED_MODEL_INTERPRETATION。
+
+错误与反例：此前把“R-81 已有 --block”当成接近真实 archived replay 的充分条件是不完整的；输入格式本身就是集成边界。现在修正为：R-83 解决的是 archive transport/shape compatibility，不是 chain semantic validation。
+
+下一阻断 / 可证伪条件：下一轮不再扩 synthetic ordering。优先选取一个许可、固定、可复核的真实 mainnet getBlock JSON archive，从其中抽取同一个 slot 的真实 transaction + block order，经过当前 replay 写入 SQLite，再验证 recipientOutcomes() 的 slot / block_tx_index 资格。随后才进入 v0/v1 + lookup table + CPI + Token-2022 + SOL/WSOL 的经济语义 acceptance。若真实 archive 在 decodeEvidence() 层出现错误，按具体字段/程序逐项否证，不放宽 UNKNOWN 门槛。
