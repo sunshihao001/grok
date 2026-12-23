@@ -184,3 +184,18 @@ test('same-slot follow-up uses archived block transaction order when available',
  assert.equal(result.rows[0].observedSells[0].sig,'same-slot-sell');
  d.close();
 });
+
+test('v1 jsonParsed transaction preserves inline transactionConfig and still resolves token owner edges',()=>{
+ const d=setup();
+ const t=mixed();
+ t.transaction.version=1;
+ t.transaction.message.transactionConfig={computeUnitLimit:30000,heapSize:null,loadedAccountsDataSizeLimit:200000,priorityFee:5000};
+ delete t.transaction.message.addressTableLookups;
+ store(d,'v1-inline-config',t);
+ const evidence=transactionEvidence(d,'v1-inline-config');
+ assert.equal(evidence.rpc.transaction.version,1);
+ assert.equal(evidence.rpc.transaction.message.transactionConfig.priorityFee,5000);
+ assert.equal(evidence.instructions.some(x=>x.kind==='TOKEN_TRANSFER' && x.from_owner===A && x.to_owner===B),true);
+ assert.equal(recipientCandidates(d,A,M).rows[0]?.to_owner,B);
+ d.close();
+});
