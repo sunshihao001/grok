@@ -1215,3 +1215,25 @@ zachsplat/solana-conformance 进一步提供了另一种可复用的评测思想
 错误与反例：此前把“R-81 已有 --block”当成接近真实 archived replay 的充分条件是不完整的；输入格式本身就是集成边界。现在修正为：R-83 解决的是 archive transport/shape compatibility，不是 chain semantic validation。
 
 下一阻断 / 可证伪条件：下一轮不再扩 synthetic ordering。优先选取一个许可、固定、可复核的真实 mainnet getBlock JSON archive，从其中抽取同一个 slot 的真实 transaction + block order，经过当前 replay 写入 SQLite，再验证 recipientOutcomes() 的 slot / block_tx_index 资格。随后才进入 v0/v1 + lookup table + CPI + Token-2022 + SOL/WSOL 的经济语义 acceptance。若真实 archive 在 decodeEvidence() 层出现错误，按具体字段/程序逐项否证，不放宽 UNKNOWN 门槛。
+
+## 2026-12-23｜R-84：为真实 v1 主网进入 Blix 前增加最小经济证据回归，不把“支持 v1 RPC”误写成“v1 经济解析已验证”
+
+本轮先重新核实 PR #23/#24 与现有台账。PR #23 仍 Draft/Open/未合并，台账最新已到 R-83；R-83 已解决完整 JSON-RPC archive envelope 到现有 replay 的输入兼容，但真实 archived economic replay 仍 UNKNOWN。PR #24 仍是独立 Draft，其 AI workflow 相关代码已被选择性纳入 PR #23，未重复实现。
+
+本轮高价值缺口来自最新 Solana 官方 RPC 资料：当前 jsonParsed versioned transaction 的 accountKeys 会包含 lookup-table accounts；v1 transaction 则不使用 address lookup tables，并把 compute/fee limits 放在 message.transactionConfig 中。官方 getTransaction 文档同时明确 transactionIndex 是 block 内位置，Agave v4.0 以前节点可能省略；v1 请求必须设置 maxSupportedTransactionVersion: 1。当前 Blix server/solana.js 已使用 maxSupportedTransactionVersion: 1，economic-events.mjs 也已按 jsonParsed 的 source=lookupTable 规则处理 v0/lookup-table keys，因此生产代码本轮不改。
+
+原位最小增量：
+- 在 test/economic-events.test.mjs 增加 v1 jsonParsed transaction fixture：version=1、inline transactionConfig（computeUnitLimit/heapSize/loadedAccountsDataSizeLimit/priorityFee），无 addressTableLookups；验证原始 RPC 完整保留、Token Account Owner/Mint 关系仍能解析、A→B recipient edge 仍可被现有 recipientCandidates() 观察。
+- 没有把 transactionConfig 当成新的交易/资金证据，也没有修改 fee/PnL 计算；该测试只防止未来把 v1 message shape 当作 v0/legacy 或在归档保存时丢字段。
+
+证据等级：
+- v1 RPC request support：CODE_OBSERVED；
+- v1 jsonParsed shape regression：TEST_COMMITTED；
+- 真实 v1 mainnet economic replay：UNKNOWN；
+- 真实 v1 Token-2022/CPI/Owner/WSOL 组合：UNKNOWN；
+- inventory provenance/cost basis/PnL/common control：UNKNOWN；
+- AI interpretation：UNVERIFIED_MODEL_INTERPRETATION。
+
+错误与反例：公开 solana-conformance 的 319,746 mainnet transactions 已证明 v1 wire corpus 存在，但其主 corpus 以 wire bytes/base64 为主，不能直接证明 Blix 的 jsonParsed economic decoder。反过来，本轮新增的 v1 synthetic regression 也不能冒充主网验证。两者证据等级保持分离。
+
+下一阻断 / 可证伪条件：取得一个许可、固定、可复核的真实 mainnet jsonParsed v1 transaction（最好同时有其 getBlock slot/order）后，使用现有 replay-economic-evidence.mjs，不启动 Blix server，验证 version=1、transactionConfig、accountKeys、Token transfer、CPI/innerInstructions 和 later-sell ordering 是否完整进入 SQLite。若任何字段缺失，按实际字段修现有 decoder；不放宽 UNKNOWN 门槛。
