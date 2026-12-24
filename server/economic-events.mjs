@@ -346,8 +346,11 @@ export function recipientOutcomes(db, sender, mint = null, limit = 20, maxHours 
         const parsedTransfer = transferInstruction?.raw_json ? JSON.parse(transferInstruction.raw_json) : null;
         const info = parsedTransfer?.parsed?.info;
         const fee = info?.feeAmount ?? info?.fee ?? null;
-        if (parsedTransfer?.parsed?.type === 'transferCheckedWithFee' && /^\d+$/.test(String(fee ?? ''))) {
-          transferFeeRaw = String(fee);
+        const feeRaw = typeof fee === 'object' && fee !== null
+          ? (fee.amount ?? fee.value ?? null)
+          : fee;
+        if (parsedTransfer?.parsed?.type === 'transferCheckedWithFee' && /^\d+$/.test(String(feeRaw ?? ''))) {
+          transferFeeRaw = String(feeRaw);
           const gross = BigInt(transferAmountRaw ?? '0');
           const feeBig = BigInt(transferFeeRaw);
           transferNetAmountRaw = feeBig <= gross ? (gross - feeBig).toString() : null;
