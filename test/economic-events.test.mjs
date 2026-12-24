@@ -72,6 +72,13 @@ test('Token-2022 transferCheckedWithFee is retained as gross transfer while fee-
  const raw=transactionEvidence(d,'fee-2022').instructions[0];
  assert.equal(JSON.parse(raw.raw_json).parsed.info.feeAmount.amount,'50');
  assert.equal(raw.kind,'TOKEN_TRANSFER');
+ const sell=tx({at:1001,slot:21,accounts:[B,'POOL',TOKEN,SYSTEM]});
+ store(d,'fee-2022-sell',sell);
+ d.prepare('INSERT INTO wallet_trades VALUES(?,?,?,?,?,?)').run('fee-2022-sell',B,M,'sell',1001_000,1);
+ const outcome=recipientOutcomes(d,A,M,20,24).rows[0];
+ assert.equal(outcome.observedSells[0].transferFeeRaw,'50');
+ assert.equal(outcome.observedSells[0].transferNetAmountRaw,'950');
+ assert.equal(outcome.observedSells[0].inventoryLink,'TOKEN_2022_TRANSFER_FEE_PRESENT_PROVENANCE_UNPROVEN');
  d.close();
 });
 
