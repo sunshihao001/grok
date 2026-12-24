@@ -1237,3 +1237,27 @@ zachsplat/solana-conformance 进一步提供了另一种可复用的评测思想
 错误与反例：公开 solana-conformance 的 319,746 mainnet transactions 已证明 v1 wire corpus 存在，但其主 corpus 以 wire bytes/base64 为主，不能直接证明 Blix 的 jsonParsed economic decoder。反过来，本轮新增的 v1 synthetic regression 也不能冒充主网验证。两者证据等级保持分离。
 
 下一阻断 / 可证伪条件：取得一个许可、固定、可复核的真实 mainnet jsonParsed v1 transaction（最好同时有其 getBlock slot/order）后，使用现有 replay-economic-evidence.mjs，不启动 Blix server，验证 version=1、transactionConfig、accountKeys、Token transfer、CPI/innerInstructions 和 later-sell ordering 是否完整进入 SQLite。若任何字段缺失，按实际字段修现有 decoder；不放宽 UNKNOWN 门槛。
+
+
+## R-85｜2026-12-24｜Token-2022 transfer-fee parsed-shape counterexample fixed
+
+**业务缺口：** 现有 recipientOutcomes() 已区分 transferCheckedWithFee 的 gross amount 与 withheld fee，但原实现只接受 feeAmount 为数字/字符串；当前 Solana Token-2022 资料与既有 fixture 使用的对象形态（例如 { amount: "50", decimals: 6 }）会被当成 UNKNOWN，导致真实 fee-aware inventory 检查退化为普通数量兼容判断。
+
+**原始依据：** server/economic-events.mjs 的 recipientOutcomes() 从保存的原始 parsed instruction 读取 feeAmount；本轮改为同时接受标量和对象的 .amount / .value，不改变 gross transfer amount。Solana 官方 Token-2022 Transfer Fee 文档确认 transfer fee 会从 destination token account 的到账数量中 withheld；因此 gross 200、fee 3、destination 197 不能当成普通 200-token 到账。官方 RPC 文档也明确 jsonParsed 的嵌套 parsed.info 是 program-specific，不能假设所有字段都是同一种 JSON 标量形态。
+
+**可复现反例：** 现有 economic-events.test.mjs 的 Token-2022 transferCheckedWithFee fixture：gross 1000、fee object {amount:"50", decimals:6}、recipient post balance 950。旧代码得到 transferFeeRaw=null；新代码得到 transferFeeRaw="50"、transferNetAmountRaw="950"，并保持 inventoryLink=TOKEN_2022_TRANSFER_FEE_PRESENT_PROVENANCE_UNPROVEN。这只修正 fee extraction，不证明库存来源。
+
+**提交：** c0d19fcaa0d3056c7c7a339c7df9378138eb6047（生产代码）；d4a0807d601b26ac94e0a9df1b159d6f771c2ae8（回归测试）。
+
+**证据等级：**
+- CODE_COMMITTED: yes
+- OFFLINE_TEST_COMMITTED: yes
+- CI_LATEST_HEAD: UNKNOWN（本轮 GitHub 尚未返回该新提交 workflow run）
+- REAL_MAINNET_REPLAY: UNKNOWN
+- INVENTORY_PROVENANCE: UNKNOWN
+- PNL/COST_BASIS: UNKNOWN
+- MODEL_INTERPRETATION: not used
+
+**边界：** 该修复不重新计算真实 swap gross amount，不把 Token-2022 fee 当成 PnL，不证明 transferred inventory 就是 later sell 的 inventory；只避免把已保存的 fee object 丢成 UNKNOWN。
+
+**下一阻断：** 获取固定、可复核、许可使用的真实 mainnet jsonParsed Token-2022 transferCheckedWithFee archive + 所在 block，运行现有 replay，确认真实 RPC shape 与本地 fixture 一致；然后再决定是否需要进一步修 decoder。
