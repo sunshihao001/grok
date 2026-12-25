@@ -192,6 +192,26 @@ test('same-slot follow-up uses archived block transaction order when available',
  d.close();
 });
 
+test('block order conflict refuses to invent canonical same-slot ordering',()=>{
+ const d=setup();
+ const transferTx=mixed(); transferTx.slot=60; transferTx.blockTime=3000;
+ const sellTx=tx({at:3001,slot:60,accounts:[B,'POOL',TOKEN,SYSTEM]});
+ transferTx.transaction.signatures[0]='conflict-transfer';
+ sellTx.transaction.signatures[0]='conflict-sell';
+ transferTx.transaction.transactionIndex=1;
+ sellTx.transaction.transactionIndex=0;
+ store(d,'conflict-transfer',transferTx);
+ store(d,'conflict-sell',sellTx);
+ const block={slot:60,transactions:[transferTx,sellTx]};
+ const order=recordBlockTransactionOrder(d,block,60);
+ assert.equal(order.matched,0);
+ assert.equal(order.conflicts.length,2);
+ assert.equal(order.ordering,'PARTIAL_CONFLICT');
+ assert.equal(transactionEvidence(d,'conflict-transfer').block_tx_index,null);
+ assert.equal(transactionEvidence(d,'conflict-sell').block_tx_index,null);
+ d.close();
+});
+
 test('v1 jsonParsed transaction preserves inline transactionConfig and still resolves token owner edges',()=>{
  const d=setup();
  const t=mixed();
