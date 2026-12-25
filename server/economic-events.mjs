@@ -183,16 +183,27 @@ export function recordBlockTransactionOrder(db, block, slot = null) {
     if (typeof sig !== 'string' || !sig) continue;
     if (seen.has(sig)) throw new Error('duplicate transaction signature in block');
     seen.add(sig);
-    rows.push({ sig, index });
+    const transactionIndex = Number.isInteger(tx?.transaction?.transactionIndex)
+      ? tx.transaction.transactionIndex
+      : null;
+    rows.push({ sig, index, transactionIndex });
   }
   const update = db.prepare('UPDATE econ_transactions SET block_tx_index=? WHERE sig=? AND slot=?');
   const own = !db.isTransaction;
   if (own) db.exec('BEGIN');
   try {
     let matched = 0;
-    for (const row of rows) matched += Number(update.run(row.index, row.sig, blockSlot).changes || 0);
+    const conflicts = [];
+    for (const row of rows) {
+      if (row.transactionIndex !== null && row.transactionIndex !== row.index) {
+        conflicts.push({ sig: row.sig, blockIndex: row.index, transactionIndex: row.transactionIndex });
+        continue;
+      }
+      matched += Number(update.run(row.index, row.sig, blockSlot).changes || 0);
+    }
     if (own) db.exec('COMMIT');
-    return { slot: blockSlot, transactionCount: txs.length, indexedTransactions: rows.length, matched };
+    return { slot: blockSlot, transactionCount: txs.length, indexedTransactions: rows.length, matched,
+      conflicts, ordering: conflicts.length ? 'PARTIAL_CONFLICT' : 'VERIFIED_OR_INDEX_UNAVAILABLE' };
   } catch (e) {
     if (own && db.isTransaction) db.exec('ROLLBACK');
     throw e;
