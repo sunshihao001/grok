@@ -1261,3 +1261,22 @@ zachsplat/solana-conformance 进一步提供了另一种可复用的评测思想
 **边界：** 该修复不重新计算真实 swap gross amount，不把 Token-2022 fee 当成 PnL，不证明 transferred inventory 就是 later sell 的 inventory；只避免把已保存的 fee object 丢成 UNKNOWN。
 
 **下一阻断：** 获取固定、可复核、许可使用的真实 mainnet jsonParsed Token-2022 transferCheckedWithFee archive + 所在 block，运行现有 replay，确认真实 RPC shape 与本地 fixture 一致；然后再决定是否需要进一步修 decoder。
+## 2026-12-25｜R-86：防止 archived block order 与 transactionIndex 冲突时污染 same-slot 证据
+
+本轮先核实最新 GitHub 状态：PR #23 当前 head=0139dc3e6c9b88dd02f035716bcf0d04bdc4e5b3，仍 Draft/Open/未合并；PR #24 当前仍为独立 Draft，未重复实现其 AI workflow。最新 head 当前没有 GitHub Actions run/status，因此不能把历史 CI 继承为 PASS。建设台账最新已有 R-85。
+
+本轮选择的高价值缺口是 archive ordering integrity：R-81/R-83 已允许从 getBlock archive 写入 block_tx_index，但现有 recordBlockTransactionOrder() 只信 block.transactions 数组位置。Solana 官方 getTransaction 文档同时提供 transactionIndex，并定义它为该交易在 block 中的位置；Agave v4.0 以前节点可能省略该字段。getBlock 则返回该 slot 的 transactions。citeturn154863search0turn154863search7 因此当一个 archive 同时带有 block array 与 per-transaction transactionIndex 时，两者冲突不能被静默写入 SQLite，否则会把错误的 same-slot order 变成后续 sell/cross-Mint 的事实基础。
+
+原位最小修正：
+- server/economic-events.mjs 的 recordBlockTransactionOrder() 现在读取可用的 transaction.transactionIndex；若它与 block array index 冲突，则不写入该交易的 block_tx_index，返回 conflicts 与 ordering='PARTIAL_CONFLICT'。
+- 若 transactionIndex 缺失，仍沿用 block array index；不会因为旧节点缺字段而阻断整个 archive。
+- 若两者一致，正常写入；返回 ordering='VERIFIED_OR_INDEX_UNAVAILABLE'。
+- 新增 test/economic-events.test.mjs 反例：两个同-slot transactions 的 archive array 为 [transfer,sell]，但 transactionIndex 被反置；断言 matched=0、两个 block_tx_index 都保持 NULL。没有新增表、采集器、状态机或 RPC。
+
+为什么这是业务级缺口：same-slot order 目前直接参与 recipientOutcomes() 的 later-sell eligibility，以及 crossMintCandidates() 的 funding→buy 顺序。若 archive 自身存在 index conflict，继续使用数组位置会把未知错误升级成 later sell observed。官方 Transaction Introspection 也明确 versioned transaction 的 account index、lookup-table addresses 与 CPI 是需要逐层解析的独立证据；不能把一个不一致的顺序字段当作自动真相。citeturn154863search2
+
+错误/反例：不能把 transactionIndex 缺失当成 conflict；官方说明旧 Agave 可能省略它。因此本轮只对字段存在且冲突降级为 UNKNOWN，对字段不存在继续使用 block array order。citeturn154863search7
+
+证据等级：production change COMMITTED；regression TEST_COMMITTED；latest HEAD CI UNKNOWN；真实 mainnet archived replay UNKNOWN；inventory provenance/cost basis/PnL/common control UNKNOWN；AI interpretation UNVERIFIED_MODEL_INTERPRETATION。
+
+下一阻断 / 可证伪条件：用一个固定、许可、可复核的真实 getTransaction(jsonParsed) + getBlock(jsonParsed) archive，同时比较 transactionIndex、block array position、slot，并进入现有 replay。若真实 archive 出现冲突，必须保持 UNKNOWN；若一致，才能把该 same-slot order 升级为 REAL_ARCHIVED_REPLAY。之后再进入 Token-2022/CPI/Owner/SOL/WSOL 的完整经济链 acceptance。
