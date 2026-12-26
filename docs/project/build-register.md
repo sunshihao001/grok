@@ -497,3 +497,27 @@
 - [Blix多层锚点第12节：纠偏对象、归属、样例与验证](cross-layer-anchor-map-20261113.md#12-2026-11-13纠偏的专业扩写从修一处错到首个失效环节职责与全链结果-v03)，只在现有O1–O6/源/代码/测试中追查，不创建新的全仓映射引擎。
 
 **源码核对与风险优先级**：原版rpc-stream.js重连有从链头接续且跳过消息的明确实现取舍；sources.js PumpPortal WS已有重连，**但不能只看此文件就推断Blix没有发行补查**：engine.js::backfillLaunches已有启动和周期有界近期列表回填，fillLaunchGaps通过livetrades.js交叉发现；钱包端wallets.js已有轮询补查，wallet-signature-coverage.mjs仍清楚记录初次采样不足/历史不完整，economic-claim-trace.mjs明确sell摘要不能证明同批转入库存；pulse-discovery.mjs只处理有限浏览器候选；followability-replay.mjs可计算有严格来源的纸面收据但不证明真实盈利。**这些只是源可见事实与潜在错误传播路径，不证明供应商/真实市场实际漏包或已验证的具体资金错误**。见原映射中带证据等级的优先对象表。
+
+## 2026-12-26｜R-64：recipient follow-up 的有序候选会被 unresolved same-slot 行提前占满
+
+本轮选择原因：PR #25 已修正 archived `block_time` 的秒/毫秒单位错误，但继续检查其实际 SQL 发现另一个更高价值的残余缺口：查询先 `LIMIT 6`，再在 JS 中判断 same-slot 的 `block_tx_index` 是否严格晚于接收交易。若前面存在 6 条同 slot、但没有可靠 `block_tx_index` 的候选，它们会先占满查询窗口，把真正更晚 slot 的出售截掉。
+
+可复现反例：接收 slot=20；同 slot 有 6 个 unresolved sell；slot=21 有 1 个已归档 sell。旧查询按 slot ASC 后先取 6 条，再由 JS 全部过滤掉，最终错误得到空的 observedSells。它不是“没有出售”的证据，而是 bounded query 被不确定事件污染。
+
+原位修正：
+1. `server/economic-events.mjs::recipientOutcomes()` 将 same-slot 条件前移到 SQL：只有 `r.block_tx_index` 已存在且 sell 的 `block_tx_index > r.block_tx_index` 才进入 bounded result；跨 slot 仍直接允许。
+2. 保留现有 JS 二次顺序检查，作为防御性校验。
+3. `test/economic-events.test.mjs` 增加 6 个 unresolved same-slot + 1 个后续 ordered sell 的回归，要求后续 sell 不被前 6 个 UNKNOWN 候选吞掉。
+4. 不新增状态机、采集器、数据库或 AI 工具。
+
+证据等级：
+- CODE_COMMITTED：322e69e07b1618e195d3f46c6b95b12326fad8e0（PR #25 分支）。
+- OFFLINE_REGRESSION_COMMITTED：3c20940a10ac2fd21caf13a236d6a866ffb6fffa。
+- GitHub Actions：截至本轮按最新 commit 查询 push / pull_request workflow 均无 run，故 CI=UNKNOWN。
+- 真实 archived replay：UNKNOWN。
+- 真实主网出售检测：UNKNOWN。
+- 库存来源 / PnL / common control：UNKNOWN。
+
+重要边界：这只是防止 bounded query 因 UNKNOWN 候选而漏掉已知有序事件；它不会把 unresolved same-slot sell 升级为事实。没有 block transaction order 证据时仍保持 UNKNOWN。
+
+下一阻断 / 可证伪条件：在真实 archived `getBlock + getTransaction(jsonParsed)` 样本上验证 recipient follow-up 的 slot → block_tx_index 顺序；若真实数据出现同 slot index 缺失，必须继续保持 UNKNOWN，而不能为了提高召回率放宽条件。
