@@ -185,3 +185,19 @@ test('recipient follow-up uses archived block seconds, includes window boundary,
   assert.ok(row.observedSells.every(x=>x.inventoryLink==='PROVENANCE_UNKNOWN'));
  } finally {d.close();}
 });
+
+test('unresolved same-slot rows cannot consume the bounded follow-up window before later ordered sells',()=>{
+ const d=setup();
+ try {
+  store(d,'transfer-order-cap',mixed());
+  for(let i=0;i<6;i++){
+   const sig='same-slot-unresolved-'+i;
+   store(d,sig,tx({at:1000,slot:20}));
+   d.prepare('INSERT INTO wallet_trades VALUES(?,?,?,?,?,?)').run(sig,B,M,'sell',1000_000+i,1);
+  }
+  store(d,'ordered-later',tx({at:1001,slot:21}));
+  d.prepare('INSERT INTO wallet_trades VALUES(?,?,?,?,?,?)').run('ordered-later',B,M,'sell',1001_000,1);
+  const row=recipientOutcomes(d,A,M,20,1).rows[0];
+  assert.deepEqual(row.observedSells.map(x=>x.sig),['ordered-later']);
+ } finally { d.close(); }
+});
