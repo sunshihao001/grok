@@ -649,8 +649,8 @@
     },
     "current_work": {
       "id": "RECIPIENT-TIME-UNITS",
-      "status": "PATCH_CANDIDATE_TEST_PENDING",
-      "reason": "econ_transactions.block_time is seconds; recipient query incorrectly received milliseconds",
+      "status": "PATCH_CANDIDATE_CI_PENDING",
+      "reason": "Fixed block_time seconds/milliseconds mismatch; also moved same-slot ordering gate into SQL so unresolved rows cannot consume the bounded follow-up limit",
       "paths": [
         "server/economic-events.mjs",
         "test/economic-events.test.mjs"
@@ -660,8 +660,8 @@
     "next_actions": [
       {
         "id": "VERIFY-RECIPIENT-PATCH",
-        "status": "READY",
-        "action": "Run isolated economic-events tests then existing evidence suite; record exact candidate SHA, failures and evidence. Do not relax archive or ordering gates."
+        "status": "BLOCKED_ON_CI_AVAILABILITY",
+        "action": "Run isolated economic-events tests then existing evidence suite when CI is available; latest branch has no workflow run. Record exact candidate SHA, failures and evidence. Do not relax archive or ordering gates."
       },
       {
         "id": "TRIAGE-REMAINING-REGRESSIONS",
