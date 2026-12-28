@@ -1,3 +1,29 @@
+## 2026-12-28｜R-64：否证当前 block-order replay：transactionIndex 读取存在真实运行时变量错误
+
+**本轮最高价值缺口**：在重新核实 PR #23 当前 HEAD `3337557a` 后，发现之前 R-86 所记录的 block-order protection 实际源码仍有一个未被 CI 捕获的变量错误：`recordBlockTransactionOrder()` 在遍历 `txs[index]` 时读取了不存在的 `tx` 变量。因为最新 HEAD 没有新的 GitHub Actions run，这个问题一直停留在源码层，不能把旧的“order regression 已通过”叙述当作当前事实。
+
+**原始源码依据**：`server/economic-events.mjs::recordBlockTransactionOrder()` 原为 `Number.isInteger(tx?.transaction?.transactionIndex)`；该函数实际循环变量只有 `index` 和 `txs`。因此任何调用都会在到达 transactionIndex 读取处抛 `ReferenceError: tx is not defined`，包括已有 `test/wallet-evidence-chain.test.mjs` 中调用 `recordBlockTransactionOrder()` 的 same-slot fixture。
+
+**原位修正**：
+1. 将读取改为 `txs[index]?.transaction?.transactionIndex`；不改变 block array fallback、conflict detection 或数据库 schema。
+2. 在现有 `test/wallet-evidence-chain.test.mjs` 增加真实 transactionIndex 回归：一致的 index 写入 `block_tx_index`；冲突的 index 不写入，并返回 `PARTIAL_CONFLICT`。
+3. 没有新增采集器、状态机、图数据库、AI 工具或 RPC 连接。
+
+**提交**：
+- `2c0936e2c72d0b96ea3029d10c7d376ebddb7580`：生产代码修正。
+- `7f2661c9cbb785d4f1802f0fbd7f5dda420a46c5`：回归测试。
+
+**证据等级**：
+- 当前源码：`CODE_COMMITTED`。
+- 新回归：`TEST_COMMITTED`，但尚未取得该新 HEAD 的 GitHub Actions run。
+- GitHub CI：`UNKNOWN`；push/pull_request workflow 查询均没有 run/status。
+- 真实主网 block replay：`UNKNOWN`。
+- transactionIndex 与 getBlock array 在真实归档中的一致性：`UNKNOWN`。
+- same-slot later-sell / cross-Mint 顺序：仍依赖已捕获 block order；没有 order 就保持 `UNKNOWN`。
+
+**错误与反例**：此前把 R-86 的 order protection 写成“已修复/可测试”过早；当前源码回读证明存在变量错误。旧记录保留为历史审计，但以后以当前 HEAD 源码和 CI 为准。
+
+**下一阻断/可证伪条件**：获得最新 HEAD 的 Node24/economic evidence CI；若通过，再用一个许可的真实 `getBlock` + `getTransaction` archive 验证 transactionIndex、block array、slot 和后续 recipient/sell 顺序一致。若真实 archive 存在冲突，继续保持 `PARTIAL_CONFLICT/UNKNOWN`，不猜顺序。
 ## 2026-12-02｜R-63：当前持仓快照不能推出库存成本或 PnL
 
 本轮选择原因：继续核对 PR #23 的 Mint facts 与现有 holder ledger 后，发现更高价值的缺口不是再加 holder 字段，而是防止 AI 把“当前持有多少”误解释成“成本多少/赚了多少”。现有 holders.js 的 sol 字段只是当前 live ledger 中 trade SOL legs 的 in-out 摘要，不是 cost basis、transfer-in provenance 或 realized/unrealized PnL。
