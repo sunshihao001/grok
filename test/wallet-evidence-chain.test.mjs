@@ -69,6 +69,30 @@ test('fresh evidence schema and versioned ALT account indexes remain decodable',
 });
 
 
+test('block order replay uses transactionIndex when present and rejects conflicts',()=>{
+  const slot=9123;
+  const sigs=['order-a','order-b','order-c'];
+  for (const [i,sig] of sigs.entries()) {
+    db.prepare(\`INSERT INTO econ_transactions
+      (sig,slot,block_time,status,rpc_json,sha256,observed_at,capture_source,commitment)
+      VALUES (?,?,?,?,?,?,?,?,?)\`).run(sig,slot,1000+i,'RPC_OBSERVED','{}','order-'+sig,Date.now(),'OFFLINE_ARCHIVE','confirmed');
+  }
+  const result=recordBlockTransactionOrder(db,{slot,transactions:[
+    {transaction:{signatures:['order-a'],transactionIndex:0}},
+    {transaction:{signatures:['order-b'],transactionIndex:2}},
+    {transaction:{signatures:['order-c'],transactionIndex:2}},
+  ]});
+  assert.equal(result.ordering,'PARTIAL_CONFLICT');
+  assert.equal(result.matched,1);
+  assert.deepEqual(result.conflicts,[
+    {sig:'order-b',blockIndex:1,transactionIndex:2},
+    {sig:'order-c',blockIndex:2,transactionIndex:2},
+  ]);
+  assert.equal(db.prepare('SELECT block_tx_index FROM econ_transactions WHERE sig=?').get('order-a').block_tx_index,0);
+  assert.equal(db.prepare('SELECT block_tx_index FROM econ_transactions WHERE sig=?').get('order-b').block_tx_index,null);
+  assert.equal(db.prepare('SELECT block_tx_index FROM econ_transactions WHERE sig=?').get('order-c').block_tx_index,null);
+});
+
 test('recipient candidate ordering prefers canonical slot over estimated block time',()=>{
   const SENDER='SLOT_ORDER_SENDER';
   const rows=[
