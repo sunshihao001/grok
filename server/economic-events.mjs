@@ -183,8 +183,8 @@ export function recordBlockTransactionOrder(db, block, slot = null) {
     if (typeof sig !== 'string' || !sig) continue;
     if (seen.has(sig)) throw new Error('duplicate transaction signature in block');
     seen.add(sig);
-    const transactionIndex = Number.isInteger(tx?.transaction?.transactionIndex)
-      ? tx.transaction.transactionIndex
+    const transactionIndex = Number.isInteger(txs[index]?.transaction?.transactionIndex)
+      ? txs[index].transaction.transactionIndex
       : null;
     rows.push({ sig, index, transactionIndex });
   }
