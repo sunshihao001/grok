@@ -296,17 +296,17 @@ async function seedBook(b) {
   const url = String(settings.rpcUrl || "").trim() || PUBLIC_RPC;
   // Which token program holds the coin (pump.fun mints are Token-2022 since 2025; the index is per program) and
   // its decimals. Owner and amount sit at the same offsets in both programs' accounts.
-  const a = await rpcCall(url, "getAccountInfo", [b.mint, { encoding: "base64", commitment: "processed", dataSlice: { offset: 44, length: 1 } }], 10_000);
+  const a = await rpcCall(url, "getAccountInfo", [b.mint, { encoding: "base64", commitment: "confirmed", dataSlice: { offset: 44, length: 1 } }], 10_000);
   if (!a?.value) throw new Error("mint not found");
   const scale = 10 ** Buffer.from(a.value.data[0], "base64")[0];
-  const supplyResult = await rpcCall(url, "getTokenSupply", [b.mint, { commitment: "processed" }]);
+  const supplyResult = await rpcCall(url, "getTokenSupply", [b.mint, { commitment: "confirmed" }]);
   const supplyAmount = supplyResult?.value?.amount;
   const supplyDecimals = Number(supplyResult?.value?.decimals);
   const supplySlot = Number(supplyResult?.context?.slot);
   if (!/^\d+$/.test(String(supplyAmount || "")) || !Number.isInteger(supplyDecimals) || supplyDecimals < 0 || !Number.isSafeInteger(supplySlot) || supplySlot < 0) throw new Error("invalid token supply response");
   const supplyTokens = Number(supplyAmount) / (10 ** supplyDecimals);
   if (!Number.isFinite(supplyTokens) || supplyTokens <= 0) throw new Error("invalid token supply amount");
-  const r = await rpcCall(url, "getProgramAccounts", [a.value.owner, { encoding: "base64", commitment: "processed", dataSlice: { offset: 32, length: 40 }, filters: [{ memcmp: { offset: 0, bytes: b.mint } }] }]);
+  const r = await rpcCall(url, "getProgramAccounts", [a.value.owner, { encoding: "base64", commitment: "confirmed", dataSlice: { offset: 32, length: 40 }, filters: [{ memcmp: { offset: 0, bytes: b.mint } }] }]);
   const list = Array.isArray(r) ? r : r?.value || [];
   // Balance per wallet (a wallet can hold the coin in more than one account).
   const owners = new Map();
@@ -330,7 +330,7 @@ async function seedBook(b) {
     w.b = amount; if (amount > w.max) w.max = amount;
   }
   for (const [owner, w] of b.bal) if (!owners.has(owner)) w.b = 0;
-  b.supplyBasis = { tokens: supplyTokens, source: "SOLANA_RPC_REPORTED", slot: supplySlot, commitment: "processed" };
+  b.supplyBasis = { tokens: supplyTokens, source: "SOLANA_RPC_REPORTED", slot: supplySlot, commitment: "confirmed" };
   b.seeded = t; b.unknownSells = 0; b.over = 0; b.sum = null;
   holderStats.seeded++; holderStats.lastSeedMs = now() - t0;
 }
