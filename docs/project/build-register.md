@@ -1,3 +1,19 @@
+## 2026-12-29｜R-65：RPC 2.0 迁移下 holder seed 不应使用 processed commitment
+
+**本轮最高价值缺口**：重新核对当前 PR #23 HEAD 的 holder seed 路径后，确认 `server/holders.js::seedBook()` 对 `getAccountInfo`、`getTokenSupply`、`getProgramAccounts` 均显式请求 `commitment: "processed"`。Solana Foundation 于 2026-12 发布的 RPC 2.0 / Agave RPC Removal 计划明确：Agave v5.0 将移除 31 个 read methods；其中 `getProgramAccounts`、`getTokenAccountsByOwner`、`getTokenSupply` 等迁移到 Cloudbreak，RPC 2.0 对多数 moved reads 默认不接受 `processed`，建议 hosted-RPC 应用请求 `confirmed`。该计划尚未完全发布，故这是已证实的近期兼容性风险，不是当前主网故障。 citeturn962567search1turn962567search4
+
+**原始源码依据**：当前 `holders.js::seedBook()` 的三次 seed read 均使用 `processed`；seed 失败时不会用新数据覆盖旧 book，但初次/部分 seed 仍可能直接进入失败/UNKNOWN。当前 getProgramAccounts 官方文档仍支持 processed/confirmed/finalized；本修正不是因为 processed 今天无效，而是为 RPC 2.0 的迁移兼容收紧 read consistency。 citeturn962567search0turn962567search2
+
+**原位修正**：仅将现有 holder seed 的三个 RPC read commitment 从 `processed` 改为 `confirmed`；不新增 RPC、采集器、状态机、数据库或 provider。commit `de0545e954221b48b0afbc298b917be8bf09aa18`。
+
+**反例**：未来 Agave v5.0/Cloudbreak endpoint 对 `processed` 返回 `-32602` 时，旧代码会把合法的 holder seed 当成失败；而 partial Cloudbreak index 还可能让真实账户表现为 null/0，因此任何 RPC error 或 index coverage 问题都不能升级为“没有 holder”。Solana Foundation 明确要求将 `-32601`、`-32010` 与 partial-index null/0 区分处理。 citeturn962567search1turn962567search7
+
+**证据等级**：源码修正 = CODE_COMMITTED；GitHub tests run #52505479370 = 当前执行中，尚未宣称 PASS；真实 RPC 2.0/Agave v5.0 主网兼容 = UNKNOWN；真实 partial-index 行为 = UNKNOWN。没有 live Blix server/RPC 启动。
+
+**未验证部分**：本轮没有改造错误码语义，也没有证明任何具体 provider 已进入 Cloudbreak。当前最大的后续问题是：`-32601`、`-32010`、partial-index null/0 是否会在现有 seed 路径中被明确保留为 UNKNOWN/PARTIAL，而不会被业务层解释为零余额/无 holder。
+
+**下一阻断/可证伪条件**：在现有 holder seed 模块内增加最小离线 RPC 反例测试，覆盖 `-32601`、`-32010`、partial account null/0，并检查失败后旧 book 不被清零、`supplyBasis` 不被伪造；随后再用一个真实 RPC 2.0/Cloudbreak endpoint 做只读验证。不要新增第二套 holder ledger。
+
 ## 2026-12-28｜R-64：否证当前 block-order replay：transactionIndex 读取存在真实运行时变量错误
 
 **本轮最高价值缺口**：在重新核实 PR #23 当前 HEAD `3337557a` 后，发现之前 R-86 所记录的 block-order protection 实际源码仍有一个未被 CI 捕获的变量错误：`recordBlockTransactionOrder()` 在遍历 `txs[index]` 时读取了不存在的 `tx` 变量。因为最新 HEAD 没有新的 GitHub Actions run，这个问题一直停留在源码层，不能把旧的“order regression 已通过”叙述当作当前事实。
