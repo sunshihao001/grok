@@ -78,7 +78,7 @@ test('Token-2022 transferCheckedWithFee is retained as gross transfer while fee-
  const outcome=recipientOutcomes(d,A,M,20,24).rows[0];
  assert.equal(outcome.observedSells[0].transferFeeRaw,'50');
  assert.equal(outcome.observedSells[0].transferNetAmountRaw,'950');
- assert.equal(outcome.observedSells[0].inventoryLink,'TOKEN_2022_TRANSFER_FEE_PRESENT_PROVENANCE_UNPROVEN');
+ assert.equal(outcome.observedSells[0].inventoryLink,'PROVENANCE_UNKNOWN');
  d.close();
 });
 
