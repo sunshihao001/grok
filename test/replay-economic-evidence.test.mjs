@@ -80,7 +80,7 @@ test('offline replay accepts full JSON-RPC envelopes for transaction and block a
 
     const db = new DatabaseSync(dbPath);
     const row = db.prepare('SELECT slot, block_tx_index, capture_source FROM econ_transactions WHERE sig=?').get('archive-tx-1');
-    assert.deepEqual(row, { slot: 700, block_tx_index: 0, capture_source: 'OFFLINE_ARCHIVE' });
+    assert.deepEqual(Object.fromEntries(Object.entries(row)), { slot: 700, block_tx_index: 0, capture_source: 'OFFLINE_ARCHIVE' });
     db.close();
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
