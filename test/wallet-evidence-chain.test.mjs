@@ -73,9 +73,9 @@ test('block order replay uses transactionIndex when present and rejects conflict
   const slot=9123;
   const sigs=['order-a','order-b','order-c'];
   for (const [i,sig] of sigs.entries()) {
-    db.prepare(\`INSERT INTO econ_transactions
+    db.prepare(`INSERT INTO econ_transactions
       (sig,slot,block_time,status,rpc_json,sha256,observed_at,capture_source,commitment)
-      VALUES (?,?,?,?,?,?,?,?,?)\`).run(sig,slot,1000+i,'RPC_OBSERVED','{}','order-'+sig,Date.now(),'OFFLINE_ARCHIVE','confirmed');
+      VALUES (?,?,?,?,?,?,?,?,?)`).run(sig,slot,1000+i,'RPC_OBSERVED','{}','order-'+sig,Date.now(),'OFFLINE_ARCHIVE','confirmed');
   }
   const result=recordBlockTransactionOrder(db,{slot,transactions:[
     {transaction:{signatures:['order-a'],transactionIndex:0}},
