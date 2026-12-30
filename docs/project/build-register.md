@@ -1322,3 +1322,27 @@ zachsplat/solana-conformance 进一步提供了另一种可复用的评测思想
 证据等级：production change COMMITTED；regression TEST_COMMITTED；latest HEAD CI UNKNOWN；真实 mainnet archived replay UNKNOWN；inventory provenance/cost basis/PnL/common control UNKNOWN；AI interpretation UNVERIFIED_MODEL_INTERPRETATION。
 
 下一阻断 / 可证伪条件：用一个固定、许可、可复核的真实 getTransaction(jsonParsed) + getBlock(jsonParsed) archive，同时比较 transactionIndex、block array position、slot，并进入现有 replay。若真实 archive 出现冲突，必须保持 UNKNOWN；若一致，才能把该 same-slot order 升级为 REAL_ARCHIVED_REPLAY。之后再进入 Token-2022/CPI/Owner/SOL/WSOL 的完整经济链 acceptance。
+
+## 2026-12-30｜R-87：当前 HEAD 的真实 CI 失败否证，修复三项测试/fixture 回归，保留两项待定位
+
+本轮先核实当前 GitHub 状态：PR #23 仍 Draft/Open/未合并，base=blix，head=integration/blix-evidence-readonly-20261108；PR #24 仍独立 Draft，未重复其 AI workflow。
+
+Solana 官方 RPC 2.0 公告（2026-12）仍显示：Agave v5.0 计划于 2027-01 左右开始主网激活，尚无 release candidate；开发者侧现在应请求 confirmed 而非 processed，并为 getProgramAccounts 等 moved reads 准备 -32601/-32602/-32010 与 partial-index 的 UNKNOWN 语义。
+
+本轮重新读取最新 HEAD 的真实 CI #651：audit PASS；web build PASS；Node tests FAIL，实际为 99 tests / 94 pass / 5 fail。失败并非本轮 RPC 2.0 文档提交本身造成；head commit 是 docs-only 的 RPC compatibility record。源码定位得到三项可直接修复的回归：
+- test/wallet-evidence-chain.test.mjs 的新增 block-order regression 含字面反斜杠+反引号，导致 Node 24 SyntaxError，整文件无法加载；已原位改回正常 template literal。
+- test/replay-economic-evidence.test.mjs 对 node:sqlite DatabaseSync 返回的 null-prototype row 使用 deepEqual 普通对象，字段值实际一致但原型不同；已改为比较 Object.fromEntries(row)。
+- test/economic-events.test.mjs 的 Token-2022 fixture 当前 observed sell 没有可计算的 sell delta，因此生产代码正确保持 PROVENANCE_UNKNOWN；旧测试仍要求 TOKEN_2022_TRANSFER_FEE_PRESENT_PROVENANCE_UNPROVEN。已把测试期望纠正为当前更保守语义，不放宽证据门槛。
+
+提交：
+- fe4f2d11f5fc56f2827887ead93764d91a62ff5c — sqlite row assertion correction
+- c450bc7a6aecc42679a995df4a760619142f65e0 — Token-2022 inventory-link assertion correction
+- 6db5f77044ecdfcc18d8ded9982f30bf8f755dc3 — wallet evidence chain template-literal syntax correction
+
+已对原失败 workflow 的 failed jobs 执行一次可逆 rerun；最新三个修复提交尚未返回新的 push workflow run，因此当前新 HEAD CI = PENDING/UNKNOWN，不能宣称全绿。
+
+仍有两个原失败尚未在本轮强行修改：test/intelligence-inspect-sqlite-http.test.mjs 与 test/offline-mint-report.test.mjs 的 synthetic recipient-later-sale 都实际得到 NOT_OBSERVED_IN_CAPTURED_WINDOW。两者需要继续从 recipientCandidates()/recipientOutcomes() 的 SQLite join/fixture 状态定位；在没有确认责任边界前不修改生产证据门槛，也不把测试改成通过。
+
+关键边界：真实主网 replay、真实 v1/Token-2022/CPI/Owner/SOL/WSOL 组合、inventory provenance、cost basis/PnL、common control、AI interpretation 仍 UNKNOWN。RPC 2.0 公告是外部协议证据，不是 Blix 主网兼容验收。
+
+下一最高价值工作：先等待/核验 6db5f770 后 CI；若 Node tests 仍只剩上述两个 recipient failures，则在现有 economic reader/outcome 路径内构造最小 SQL reproducer，确认是 fixture、status、slot/order 还是 bounded query 问题。只有责任明确后才改现有模块。真实 archived mainnet corpus 仍排在其后。
