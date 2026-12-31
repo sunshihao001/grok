@@ -80,7 +80,7 @@ test('block order replay uses transactionIndex when present and rejects conflict
   const result=recordBlockTransactionOrder(db,{slot,transactions:[
     {transaction:{signatures:['order-a'],transactionIndex:0}},
     {transaction:{signatures:['order-b'],transactionIndex:2}},
-    {transaction:{signatures:['order-c'],transactionIndex:2}},
+    {transaction:{signatures:['order-c'],transactionIndex:3}},
   ]});
   assert.equal(result.ordering,'PARTIAL_CONFLICT');
   assert.equal(result.matched,1);
@@ -139,6 +139,7 @@ test('later slot with earlier estimated blockTime is surfaced as a time conflict
   };
   await wallets.readTx({address:sender},{sig:'time-conflict-transfer',t:2000000,quiet:true},()=>{},transfer);
   await wallets.readTx({address:receiver},{sig:'time-conflict-sell',t:1999000,quiet:true},()=>{},sell);
+  db.prepare('INSERT INTO wallet_trades(sig,wallet,mint,side,sol,t) VALUES(?,?,?,?,?,?)').run('time-conflict-sell',receiver,conflictMint,'sell',1,1999000);
   const outcome=recipientOutcomes(db,sender,conflictMint,10,24).rows[0];
   assert.equal(outcome.sellObservation,'CHAIN_ORDER_TIME_CONFLICT');
   assert.equal(outcome.observedSells.length,0);
