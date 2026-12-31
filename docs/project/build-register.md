@@ -1346,3 +1346,29 @@ Solana 官方 RPC 2.0 公告（2026-12）仍显示：Agave v5.0 计划于 2027-0
 关键边界：真实主网 replay、真实 v1/Token-2022/CPI/Owner/SOL/WSOL 组合、inventory provenance、cost basis/PnL、common control、AI interpretation 仍 UNKNOWN。RPC 2.0 公告是外部协议证据，不是 Blix 主网兼容验收。
 
 下一最高价值工作：先等待/核验 6db5f770 后 CI；若 Node tests 仍只剩上述两个 recipient failures，则在现有 economic reader/outcome 路径内构造最小 SQL reproducer，确认是 fixture、status、slot/order 还是 bounded query 问题。只有责任明确后才改现有模块。真实 archived mainnet corpus 仍排在其后。
+## 2026-12-31｜R-66：把最新 CI 的五个失败拆成测试夹具/证据语义问题，不降低生产证据门槛
+
+**本轮最高价值缺口**：重新读取 PR #23 最新 HEAD `be399815f547b575dfd1dd70e90b6bbf706ef24d` 的真实 GitHub Actions，而不是沿用上一轮“CI pending”的状态。2026-12-30 的 Node24 run #655 实际为 **failure**：完整 Node test 与 evidence test 均失败，但 security 与 web build 通过；Audit #652 PASS。失败的 5 项中，部分是测试夹具已落后于当前经济证据语义，不能用改生产逻辑的方式“修绿”。
+
+**原始 CI 依据**：Node24 run #655 在 `npm test` 与 `npm run test:evidence` 均失败；失败项为 `intelligence-inspect-sqlite-http.test.mjs`、`offline-mint-report.test.mjs`、`wallet-evidence-chain.test.mjs` 两个 order/time/cross-Mint 回归。GitHub 日志明确给出：离线 Mint inspection 原来只插入 `wallet_trades` 的 sell summary，却期待 `LOCAL_SELL_SUMMARY_OBSERVED`；当前 `recipientOutcomes()` 要求 sell 同时存在于 `econ_transactions` 且状态为 `RPC_OBSERVED`，因此该测试预期已落后。RPC 证据缺失时也不应把本地 trade summary 当成 captured sell。
+
+**已修正的测试反例**：
+1. `test/offline-mint-report.test.mjs`：为 synthetic later sell 增加对应 `persistEvidence()`，使 `LOCAL_SELL_SUMMARY_OBSERVED` 的断言同时有 wallet summary + captured RPC evidence。
+2. `test/intelligence-inspect-sqlite-http.test.mjs`：同样增加 captured sell evidence，保持“本地交易摘要不是 RPC 事实”的边界。
+3. `test/wallet-evidence-chain.test.mjs`：修正 block-order fixture。原 fixture 的 `order-c` 使用 `transactionIndex=2` 与其 array index=2 一致，因此生产函数正确把它计为 matched；测试却期望 matched=1。现改成明确冲突的 index=3，使预期的 1 matched + 2 conflicts 与生产规则一致。
+4. 同一文件的 time-conflict case 增加明确的 `wallet_trades` sell summary；生产层本来就要求 recipient follow-up 的 sell 具备 captured `econ_transactions` 与本地 sell summary，两者职责不再混用。
+
+**提交**：
+- `046edfb3c5987d89e52ff53cc3b0658d2f2ee4d1` — block-order/time-conflict fixture correction。
+- `7bb7e3bbc37551486feec0feac0992debb05da3c` — offline Mint report captured-sell fixture。
+- `d60efa8dbc8dbf22caf1cccd6262c5afa8e8965d` — HTTP inspection captured-sell fixture；当前 PR #23 HEAD。
+
+**未改变生产证据规则**：recipientOutcomes() 仍要求 econ_transactions.status='RPC_OBSERVED' 的 sell，并以 slot / same-slot block order 判断链上先后；wallet_trades 只是本地 sell summary，不单独升级为链上出售事实。Solana 官方 getTransaction 当前把 transactionIndex 定义为 block 内位置，并说明 Agave v4.0 前节点可能省略该字段；getBlock 返回指定 slot 的完整交易数据，因此缺可靠顺序时继续 UNKNOWN/PARTIAL。 citeturn806411search1turn806411search6
+
+**CI 状态**：旧 HEAD `be399815` 的 Node24 run #655 = FAIL；security = PASS；web build = PASS；Audit #652 = PASS。修正后的 `d60efa8` 尚未出现新的 push workflow run，故当前新 HEAD CI = **PENDING/UNKNOWN**，不能宣称通过。PR #23 仍 Draft/Open/Unmerged。
+
+**真实运行等级**：源码 = CODE_COMMITTED；测试修正 = TEST_COMMITTED；真实主网经济回放 = UNKNOWN；真实 RPC 2.0/Cloudbreak = UNKNOWN；AI 解释 = UNVERIFIED_MODEL_INTERPRETATION。
+
+**关键反例**：wallet_trades 有 sell 行但没有 captured econ_transactions 时，不能输出 LOCAL_SELL_SUMMARY_OBSERVED；否则会把旧 WTrack/本地摘要提升为链上证据。反过来，只有 captured RPC transfer 也不能自动声称“用户卖出”，仍需本地 sell summary 与经济条件共同成立。
+
+**下一阻断/可证伪条件**：取得 `d60efa8` 的新 Node24 + evidence CI。若仍失败，优先读取实际 assertion 而不是继续扩大 fixture；若全绿，再继续真实 archived getTransaction + getBlock replay。不要为了 CI 修改 recipientOutcomes() 的证据门槛，也不要新增第二套交易/库存状态机。
