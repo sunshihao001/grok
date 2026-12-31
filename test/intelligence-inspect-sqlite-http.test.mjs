@@ -46,6 +46,11 @@ test('no-model Blix Mint inspection reads a real disposable SQLite file through 
     },
   };
   persistEvidence(db,'synthetic-transfer',synthetic);
+  persistEvidence(db,'synthetic-local-sell',{
+    slot:231,blockTime:1700000080,
+    transaction:{signatures:['synthetic-local-sell'],message:{accountKeys:[toOwner,'POOL','ATA_B','ATA_POOL',tokenProgram],instructions:[{programId:tokenProgram,parsed:{type:'transferChecked',info:{source:'ATA_B',destination:'ATA_POOL',mint,tokenAmount:{amount:'400000000',decimals:6}}}}]}},
+    meta:{err:null,fee:5000,preBalances:[1e9,1e9,0,0,0],postBalances:[1.5e9-5000,0.5e9,0,0,0],preTokenBalances:[bal(2,toOwner,400000000),bal(3,'POOL',0)],postTokenBalances:[bal(2,toOwner,0),bal(3,'POOL',400000000)],innerInstructions:[],logMessages:[]},
+  });
   db.prepare('INSERT INTO wallet_trades(sig,wallet,mint,side,sol,t) VALUES(?,?,?,?,?,?)')
     .run('synthetic-local-sell',toOwner,mint,'sell',1,1700000080000);
   db.close();
