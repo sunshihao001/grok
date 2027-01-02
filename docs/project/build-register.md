@@ -1,3 +1,37 @@
+## 2027-01-02｜R-88：holder RPC 错误不能被压成普通 Error，必须保留 JSON-RPC / 响应完整性边界
+
+**本轮最高价值缺口**：重新核实 PR #23 当前 HEAD 后，发现现有 server/holders.js::rpcCall() 直接执行 r.json()，再把 j.error.message 压成普通 Error。这会丢掉 JSON-RPC error code，也无法区分 Cloudbreak/Agave 的方法错误（例如 -32601）、索引覆盖问题（例如 -32010）和 HTTP 200 但响应体不完整/非法 JSON 的情况。
+
+**外部协议依据**：Solana Foundation 2026-12 RPC 2.0 资料确认：Agave v5.0 将把 getProgramAccounts、getTokenAccountsByOwner、getTokenSupply 等读方法移到 Cloudbreak；应用应请求 confirmed。Cloudbreak partial index 可能让真实账户表现为 null / 0，而未注册的方法返回 -32601；因此应用不能把这些结果解释成“无 holder/余额为 0”。RPC 2.0 的迁移计划仍未完全在主网完成，属于当前必须准备的兼容边界，而非本轮声称的主网故障。 citeturn352928news0turn352928search3turn352928search4
+
+**原始源码依据**：holders.js 的 seedBook() 已使用 confirmed，但 rpcCall() 原先只返回 j.result，错误信息没有 code/kind；r.json() 对 HTTP 200 的不完整响应直接抛解析异常，业务层无法判断这是 transport/response-integrity failure。
+
+**原位修正**：
+1. server/holders.js 新增 parseRpcResponse(text,httpStatus)：保留 rpcKind=RPC_JSON_ERROR、rpcCode、HTTP status；没有 result 或 JSON 非法则标记 RPC_INVALID_RESPONSE。
+2. rpcCall() 将 fetch/transport 失败标记 RPC_TRANSPORT_ERROR，并改为先读取文本再经过统一解析；没有新增 RPC client、provider、状态机或 holder ledger。
+3. 新增 test/holder-rpc-response.test.mjs，覆盖 -32601、-32010、HTTP 200 malformed/incomplete JSON、无 result，以及正常 result。
+4. 将该回归纳入现有 Node test 命令。
+
+**可复现反例**：
+- -32601 Method not found：旧代码只产生普通 Error，无法在业务层区分“RPC 方法不可用”与一般网络失败。
+- -32010 Program is not indexed：旧代码同样丢失 code；如果上层继续把空/失败结果当 holder absence，会产生错误事实。
+- HTTP 200 + {"result":：旧代码直接 JSON parse error，没有统一的 response-integrity 类型。
+- JSON-RPC {jsonrpc,id} 无 result/error：旧代码返回 undefined，存在把异常响应继续向 seed 逻辑传递的风险；现在 fail closed。
+
+**证据等级**：
+- RPC 2.0 官方协议变化：EXTERNAL_SOURCE_OBSERVED。
+- holder response classification：CODE_COMMITTED。
+- offline regressions：TEST_COMMITTED。
+- 最新 GitHub Actions for commit 1aa9f4b2：当前查询尚无 workflow run，故 CI=UNKNOWN/PENDING。
+- 真实 Cloudbreak endpoint replay：UNKNOWN。
+- 真实主网 holder snapshot：UNKNOWN。
+- inventory/cost basis/PnL/cross-Mint control：UNKNOWN。
+- AI interpretation：UNVERIFIED_MODEL_INTERPRETATION。
+
+**重要边界**：本轮没有把 partial-index 的 null/0 自动转成 UNKNOWN 数据对象；当前修改只是确保 RPC failure/invalid response 不会被压成无上下文的 Error。真正的 seed 业务状态仍需下一步检查：在 seedOne() 失败后是否应保留明确的 seedCoverage=UNKNOWN/PARTIAL 诊断，而不是仅依赖 seedFail。
+
+**下一阻断 / 可证伪条件**：取得新 HEAD CI 后，在不启动 Blix server、不连接 live RPC 的前提下，进一步构造现有 seedBook() 的最小 failure fixture：-32601、-32010、getAccountInfo value:null、getProgramAccounts partial/empty response。验证旧 holder book 不被清零、supplyBasis 不被伪造，并让 AI capability 看到明确 UNKNOWN/PARTIAL，而不是“0 holder”。真实 Cloudbreak endpoint 仅在后续有明确只读授权和可控成本时验证。
+
 ## 2026-12-29｜R-65：RPC 2.0 迁移下 holder seed 不应使用 processed commitment
 
 **本轮最高价值缺口**：重新核对当前 PR #23 HEAD 的 holder seed 路径后，确认 `server/holders.js::seedBook()` 对 `getAccountInfo`、`getTokenSupply`、`getProgramAccounts` 均显式请求 `commitment: "processed"`。Solana Foundation 于 2026-12 发布的 RPC 2.0 / Agave RPC Removal 计划明确：Agave v5.0 将移除 31 个 read methods；其中 `getProgramAccounts`、`getTokenAccountsByOwner`、`getTokenSupply` 等迁移到 Cloudbreak，RPC 2.0 对多数 moved reads 默认不接受 `processed`，建议 hosted-RPC 应用请求 `confirmed`。该计划尚未完全发布，故这是已证实的近期兼容性风险，不是当前主网故障。 citeturn962567search1turn962567search4
