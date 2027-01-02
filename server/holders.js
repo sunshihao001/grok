@@ -285,11 +285,44 @@ function holdersHint(mint) {
   try { n = Math.max(n, json(hintQ.get(mint)?.safety)?.totalHolders || 0); } catch {}
   return n;
 }
-async function rpcCall(url, method, params, timeout = 25_000) {
-  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(timeout) });
-  const j = await r.json();
-  if (j.error) throw new Error(j.error.message || "RPC error");
+export function parseRpcResponse(text, httpStatus = 200) {
+  let j;
+  try { j = JSON.parse(text); }
+  catch (e) {
+    const err = new Error("RPC response is incomplete or invalid JSON");
+    err.rpcKind = "RPC_INVALID_RESPONSE";
+    err.httpStatus = httpStatus;
+    err.cause = e;
+    throw err;
+  }
+  if (j?.error) {
+    const err = new Error(j.error.message || "RPC error");
+    err.rpcKind = "RPC_JSON_ERROR";
+    err.rpcCode = Number.isInteger(j.error.code) ? j.error.code : null;
+    err.httpStatus = httpStatus;
+    throw err;
+  }
+  if (!Object.hasOwn(j, "result")) {
+    const err = new Error("RPC response has no result");
+    err.rpcKind = "RPC_INVALID_RESPONSE";
+    err.httpStatus = httpStatus;
+    throw err;
+  }
   return j.result;
+}
+
+async function rpcCall(url, method, params, timeout = 25_000) {
+  let r;
+  try {
+    r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(timeout) });
+  } catch (e) {
+    const err = new Error(e?.message || "RPC transport failure");
+    err.rpcKind = "RPC_TRANSPORT_ERROR";
+    err.cause = e;
+    throw err;
+  }
+  const text = await r.text();
+  return parseRpcResponse(text, r.status);
 }
 async function seedBook(b) {
   const t0 = now();
